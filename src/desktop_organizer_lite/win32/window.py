@@ -35,6 +35,21 @@ def _global_wndproc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
         return int(W.DefWindowProcW(T.HWND(hwnd), T.UINT(msg), T.WPARAM(wparam), T.LPARAM(lparam)))
 
 
+def _log_paint_failure() -> None:
+    """把绘制异常堆栈追加到 app.log，便于定位自绘界面的问题。"""
+    try:
+        import traceback as _traceback
+
+        from .. import config
+
+        path = config.get_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write("PAINT FAIL: {}\n".format(_traceback.format_exc()))
+    except OSError:
+        pass
+
+
 class Win32Window:
     """无子控件的轻量 Win32 窗口，子类通过 on_* 钩子处理消息。"""
 
@@ -156,7 +171,10 @@ class Win32Window:
         if not target:
             return
         paint_rect = (0, 0, self.w, self.h) if (rect is None or self.surface.resized) else rect
-        self.on_paint(int(target), paint_rect)
+        try:
+            self.on_paint(int(target), paint_rect)
+        except Exception:  # noqa: BLE001 - 绘制失败不得中断消息循环，也要留痕
+            _log_paint_failure()
         self.surface.present(self.hwnd, self.x, self.y)
 
     def invalidate(self, rect: tuple[int, int, int, int] | None = None) -> None:

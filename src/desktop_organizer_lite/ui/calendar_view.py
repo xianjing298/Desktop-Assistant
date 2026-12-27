@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime
 
 from .. import config
+from ..core import i18n
 from ..core.lunar import CalendarCell, LunarCalendar
 
 
@@ -60,13 +61,14 @@ class CalendarView:
         self.max_date = max_date
         self._clamp()
 
-    def header_text(self) -> str:
-        """返回顶部标题，例如「2026年12月 丙午·马」。"""
+    def header_text(self, lang: str = "zh") -> str:
+        """返回顶部标题：中文「2026年12月 丙午·马」，其它语言只给公历年月。"""
         first = datetime.date(self.year, self.month, 1)
         if first < self.min_date:
             first = self.min_date
         lunar = self.lunar.lunar_from_date(first)
-        return f"{self.year}年{self.month}月 {lunar.gan_zhi}·{lunar.zodiac}"
+        lunar_text = f"{self.year}年{self.month}月 {lunar.gan_zhi}·{lunar.zodiac}"
+        return i18n.calendar_header(self.year, self.month, lang, lunar_text)
 
     def weeks(self) -> list[list[CalendarCell]]:
         """按周（周一至周日）返回日历格。"""

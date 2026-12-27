@@ -45,6 +45,11 @@ class HitTarget(enum.IntEnum):
     UNINSTALL = 26
     # 设置里的「整理公共桌面图标」开关
     PUBLIC_DESKTOP = 27
+    LANGUAGE_ZH = 40
+    LANGUAGE_EN = 41
+    LANGUAGE_FR = 42
+    LANGUAGE_JA = 43
+    STARTUP = 44
     # 用户自定义分类的标签命中段（第 7~12 个标签）
     TAG_EXTRA_1 = 30
     TAG_EXTRA_2 = 31
@@ -88,6 +93,12 @@ def tag_index(target: HitTarget) -> int:
 
 
 # 图标尺寸档位与设置面板按钮的对应关系（顺序与 config.ICON_SIZE_CHOICES 一致）
+LANGUAGE_TARGETS = (
+    HitTarget.LANGUAGE_ZH,
+    HitTarget.LANGUAGE_EN,
+    HitTarget.LANGUAGE_FR,
+    HitTarget.LANGUAGE_JA,
+)
 ICON_SIZE_TARGETS = (
     HitTarget.ICON_SMALL,
     HitTarget.ICON_MEDIUM,
@@ -175,9 +186,9 @@ class Layout:
             config.BOTTOM_HEIGHT_DEFAULT if bottom_height is None else bottom_height,
             config.BOTTOM_HEIGHT_MIN, config.BOTTOM_HEIGHT_MAX,
         )
-        # 设置面板内容较高（图标档位 + 公共桌面开关 + 卸载），打开时抬高内容区。
+        # 设置面板内容较高（图标 + 语言 + 还原 + 公共桌面 + 开机启动 + 卸载），打开时抬高内容区。
         if self.settings_open:
-            self.bottom_px = max(self.bottom_px, self.scale(250))
+            self.bottom_px = max(self.bottom_px, self.scale(372))
         self.icon_px: int = config.clamp_int(
             config.ICON_SIZE_DEFAULT if icon_size is None else icon_size,
             config.ICON_SIZE_MIN, config.ICON_SIZE_MAX,
@@ -213,10 +224,14 @@ class Layout:
         self.settings_title_rect: Rect = Rect(0, 0, 0, 0)
         self.setting_label_rect: Rect = Rect(0, 0, 0, 0)
         self.setting_chip_rects: list[Rect] = []
+        self.language_label_rect: Rect = Rect(0, 0, 0, 0)
+        self.language_chip_rects: list[Rect] = []
+        self.restore_rect: Rect = Rect(0, 0, 0, 0)
         self.reset_size_rect: Rect = Rect(0, 0, 0, 0)
         self.uninstall_rect: Rect = Rect(0, 0, 0, 0)
         self.public_toggle_rect: Rect = Rect(0, 0, 0, 0)
         self.public_hint_rect: Rect = Rect(0, 0, 0, 0)
+        self.startup_toggle_rect: Rect = Rect(0, 0, 0, 0)
         self.settings_hint_rect: Rect = Rect(0, 0, 0, 0)
         # 分类容器动态网格（随宽度与图标尺寸变化）
         self.container_cell_w: int = self.icon_px + CONTAINER_CELL_PAD_W
@@ -330,9 +345,10 @@ class Layout:
                 self.tag_rects.append(Rect(self.tag_row_rect.x + index * (tag_width + gap), y, tag_width, s(28)))
         row = self.action_row_rect
         gap = s(6)
-        settings_w = s(44)
-        calc_w = s(56)
-        organize_w = max(s(64), row.w - gap * 2 - calc_w - settings_w)
+        # 按钮宽度按最长外语标签留量（Calculator/Calculatrice、Settings/Paramètres）。
+        settings_w = s(60)
+        calc_w = s(75)
+        organize_w = max(s(70), row.w - gap * 2 - calc_w - settings_w)
         self.organize_rect = Rect(row.x, row.y, organize_w, s(26))
         self.calc_rect = Rect(row.x + organize_w + gap, row.y, calc_w, s(26))
         self.settings_button_rect = Rect(
@@ -401,15 +417,19 @@ class Layout:
         ])
 
     def _rebuild_settings_rects(self, panel_top: int, width: int, s) -> None:
-        """设置面板：图标尺寸四档、恢复默认尺寸与卸载入口。"""
+        """设置面板：图标尺寸、语言、还原桌面、默认尺寸、公共桌面、开机启动与卸载。"""
         self.setting_chip_rects = []
+        self.language_chip_rects = []
         if not self.settings_open:
             self.settings_title_rect = Rect(0, 0, 0, 0)
             self.setting_label_rect = Rect(0, 0, 0, 0)
+            self.language_label_rect = Rect(0, 0, 0, 0)
+            self.restore_rect = Rect(0, 0, 0, 0)
             self.reset_size_rect = Rect(0, 0, 0, 0)
             self.uninstall_rect = Rect(0, 0, 0, 0)
             self.public_toggle_rect = Rect(0, 0, 0, 0)
             self.public_hint_rect = Rect(0, 0, 0, 0)
+            self.startup_toggle_rect = Rect(0, 0, 0, 0)
             self.settings_hint_rect = Rect(0, 0, 0, 0)
             return
         self.settings_title_rect = Rect(s(8), panel_top + s(6), width - s(16), s(18))
@@ -420,16 +440,29 @@ class Layout:
             self.setting_chip_rects.append(Rect(
                 s(8) + index * (chip_w + chip_gap), panel_top + s(48), chip_w, s(26),
             ))
-        self.reset_size_rect = Rect(s(8), panel_top + s(84), width - s(16), s(24))
-        # 公共桌面开关 + 说明文字（说明需要管理员权限），再往下是卸载入口。
-        self.public_toggle_rect = Rect(s(8), panel_top + s(116), width - s(16), s(26))
-        self.public_hint_rect = Rect(s(8), panel_top + s(146), width - s(16), s(30))
-        self.uninstall_rect = Rect(s(8), panel_top + s(180), width - s(16), s(24))
-        self.settings_hint_rect = Rect(s(8), panel_top + s(210), width - s(16), s(28))
+        # 语言四选一：中文 / English / Français / 日本語
+        self.language_label_rect = Rect(s(8), panel_top + s(82), width - s(16), s(16))
+        for index in range(4):
+            self.language_chip_rects.append(Rect(
+                s(8) + index * (chip_w + chip_gap), panel_top + s(100), chip_w, s(26),
+            ))
+        # 「还原桌面」从主页动作行移到设置页。
+        self.restore_rect = Rect(s(8), panel_top + s(134), width - s(16), s(26))
+        self.reset_size_rect = Rect(s(8), panel_top + s(166), width - s(16), s(24))
+        # 公共桌面开关 + 说明文字（说明需要管理员权限）。
+        self.public_toggle_rect = Rect(s(8), panel_top + s(198), width - s(16), s(26))
+        self.public_hint_rect = Rect(s(8), panel_top + s(228), width - s(16), s(30))
+        # 开机启动勾选（写 HKCU 的 Run 注册项）。
+        self.startup_toggle_rect = Rect(s(8), panel_top + s(262), width - s(16), s(26))
+        self.uninstall_rect = Rect(s(8), panel_top + s(294), width - s(16), s(24))
+        self.settings_hint_rect = Rect(s(8), panel_top + s(320), width - s(16), s(28))
         self.hit_boxes.extend(zip(self.setting_chip_rects, ICON_SIZE_TARGETS))
+        self.hit_boxes.extend(zip(self.language_chip_rects, LANGUAGE_TARGETS))
         self.hit_boxes.extend([
+            (self.restore_rect, HitTarget.RESTORE),
             (self.reset_size_rect, HitTarget.RESET_SIZE),
             (self.public_toggle_rect, HitTarget.PUBLIC_DESKTOP),
+            (self.startup_toggle_rect, HitTarget.STARTUP),
             (self.uninstall_rect, HitTarget.UNINSTALL),
         ])
 

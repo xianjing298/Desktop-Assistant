@@ -3,7 +3,7 @@ chcp 936 >nul
 setlocal EnableExtensions
 
 set "ROOT=%~dp0"
-set "RUNTIME_EXE=%ROOT%build\runtime\pythonw.exe"
+set "RUNTIME_EXE=%ROOT%build\runtime\XianJingDesk.exe"
 set "RUNTIME_APP=%ROOT%build\app\desktop_organizer_lite\main.py"
 set "SOURCE_APP=%ROOT%src\desktop_organizer_lite\main.py"
 

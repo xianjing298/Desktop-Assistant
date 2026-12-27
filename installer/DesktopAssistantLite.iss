@@ -1,6 +1,6 @@
 ﻿#define MyAppName "先净桌面助手"
-#define MyAppVersion "1.3.7"
-#define MyAppExeName "pythonw.exe"
+#define MyAppVersion "1.4.3"
+#define MyAppExeName "XianJingDesk.exe"
 
 [Setup]
 AppId={{8F3C5E62-9A14-4D7B-B2E0-6C1A9F4D83B7}
