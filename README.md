@@ -74,6 +74,8 @@ python tools\build_installer.py    :: 调用 ISCC 生成 build\output\先净桌�
 
 ## 说明
 
-- `build/`、`*.exe`、`*.ico`、`.bat` 启动/构建脚本未纳入版本库：前两者是产物，脚本含 GBK 编码的中文命令行，
-  换行与编码在跨平台仓库里容易失真，建议按上文命令直接执行。
-- 项目可在 U 盘上直接开发：路径解析全部走 `SHGetKnownFolderPath`，与盘符无关。
+- `build/`（裁剪后的 Python 运行时与安装包产物）与 `*.exe` 不入库，克隆后按「打包」一节重新构建即可。
+- `.bat` 启动/构建脚本是 GBK 编码的中文命令行，仓库按原字节保留（`core.autocrlf=false`），
+  在其他机器上改动时注意不要转成 UTF-8，否则 cmd 里会显示乱码。
+- 项目可在 U 盘上直接开发：路径解析全部走 `SHGetKnownFolderPath`，与盘符无关；
+  exFAT 盘上需执行一次 `git config --global --add safe.directory <项目路径>`。

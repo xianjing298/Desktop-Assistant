@@ -19,3 +19,6 @@ settings.json
 .idea/
 Thumbs.db
 desktop.ini
+
+# 智能助手工作区
+.workbuddy/
