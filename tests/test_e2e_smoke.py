@@ -66,11 +66,11 @@ class TestE2ESmoke(unittest.TestCase):
         from desktop_organizer_lite import APP_VERSION
         from desktop_organizer_lite import config
 
-        self.assertEqual(APP_VERSION, "1.3.7")
-        self.assertEqual(config.APP_VERSION, "1.3.7")
+        self.assertEqual(APP_VERSION, "1.4.3")
+        self.assertEqual(config.APP_VERSION, "1.4.3")
         self.assertEqual(config.CLOCK_TIMER_ID, 1)
         iss = (ROOT / "installer" / "DesktopAssistantLite.iss").read_text(encoding="utf-8-sig")
-        self.assertIn('#define MyAppVersion "1.3.7"', iss)
+        self.assertIn('#define MyAppVersion "1.4.3"', iss)
 
     def test_no_hardcoded_project_drive(self) -> None:
         """启动器与脚本使用 %~dp0 相对定位，不硬编码项目盘符。"""
@@ -87,7 +87,10 @@ class TestE2ESmoke(unittest.TestCase):
         runtime = ROOT / "build" / "runtime"
         if not runtime.is_dir():
             self.skipTest("尚未运行 tools/build_runtime.py")
-        for name in ("pythonw.exe", "python313.dll", "python3.dll", "vcruntime140.dll"):
+        for name in (
+            "pythonw.exe", "XianJingDesk.exe", "python313.dll", "python3.dll",
+            "vcruntime140.dll",
+        ):
             self.assertTrue((runtime / name).is_file(), name)
         self.assertTrue((runtime / "DLLs" / "_ctypes.pyd").is_file())
         self.assertTrue((runtime / "Lib" / "ctypes" / "__init__.py").is_file())

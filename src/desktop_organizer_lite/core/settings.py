@@ -30,6 +30,8 @@ class Settings:
     categories: list[str] = field(default_factory=lambda: list(config.CATEGORIES))
     # 是否把「公共桌面」的图标也纳入整理；移动公共桌面项目需要管理员权限。
     organize_public_desktop: bool = False
+    # 界面语言：zh / en / fr / ja；非中文只显示公历日期。
+    language: str = "zh"
 
 
 class SettingsStore:
@@ -73,6 +75,7 @@ class SettingsStore:
                     data.get("categories", config.CATEGORIES)
                 ),
                 organize_public_desktop=bool(data.get("organize_public_desktop", False)),
+                language=str(data.get("language", "zh")),
             )
         except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
             return Settings()
@@ -97,6 +100,7 @@ class SettingsStore:
             ),
             "categories": config.normalize_categories(settings.categories),
             "organize_public_desktop": bool(settings.organize_public_desktop),
+            "language": settings.language,
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")

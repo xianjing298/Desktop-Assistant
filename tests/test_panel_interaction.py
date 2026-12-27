@@ -158,8 +158,11 @@ class TestPanelInteraction(unittest.TestCase):
         self.panel.container_view.open("文档", self.panel.layout)
         self.assertEqual([i.name for i in self.panel.container_view.items], ["readme.txt"])
         self.assertTrue(self.panel.organized)
-        # 同一按钮在已整理态切换为「还原桌面」，命中目标仍为 ORGANIZE。
+        # 主页按钮固定执行整理；还原入口已移到设置页（HitTarget.RESTORE）。
         self._click_target(HitTarget.ORGANIZE)
+        self.assertTrue(self.panel.organized)
+        self.panel.toggle_settings()
+        self._click_target(HitTarget.RESTORE)
         self.assertFalse(self.panel.organized)
         self.assertEqual(self.panel.container_view.items, [])
         self.assertEqual(self.panel.container_view.max_scroll_row(self.panel.layout), 0)

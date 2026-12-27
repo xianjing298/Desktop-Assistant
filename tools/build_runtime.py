@@ -262,6 +262,10 @@ def build_runtime(source: Path) -> None:
     for name in LIB_PACKAGES:
         copy_lib_entry(source / "Lib", RUNTIME_DIR / "Lib", name)
 
+    # 任务管理器里显示的进程名就是可执行文件名：复制一份带品牌名的启动器，
+    # pythonw.exe 原文件保留（无控制台窗口由 PE 子系统决定，改名不影响）。
+    copy_file(RUNTIME_DIR / "pythonw.exe", RUNTIME_DIR / "XianJingDesk.exe")
+
     shutil.copytree(
         ROOT / "src" / "desktop_organizer_lite",
         APP_DIR / "desktop_organizer_lite",
@@ -271,13 +275,13 @@ def build_runtime(source: Path) -> None:
 
 
 def verify_runtime() -> None:
-    """以裁剪后的 pythonw.exe -S -E 验证全应用导入闭包。"""
+    """以裁剪后的 XianJingDesk.exe -S -E 验证全应用导入闭包。"""
     marker = RUNTIME_DIR / "_selftest.ok"
     if marker.exists():
         marker.unlink()
     code = SELFTEST_IMPORTS.format(marker=str(marker), app=str(APP_DIR))
     proc = subprocess.run(
-        [str(RUNTIME_DIR / "pythonw.exe"), "-S", "-E", "-c", code],
+        [str(RUNTIME_DIR / "XianJingDesk.exe"), "-S", "-E", "-c", code],
         capture_output=True,
         text=True,
         timeout=30,
@@ -306,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     app_size = dir_size(APP_DIR)
     print(f"裁剪运行时生成成功: {RUNTIME_DIR} ({runtime_size / 1048576:.2f} MB)")
     print(f"应用源码复制成功: {APP_DIR} ({app_size / 1048576:.2f} MB)")
-    print(f"pythonw.exe -S -E 导入闭包自检通过（应用源码 {sum(1 for _ in (APP_DIR / 'desktop_organizer_lite').rglob('*.py'))} 个 .py）")
+    print(f"XianJingDesk.exe -S -E 导入闭包自检通过（应用源码 {sum(1 for _ in (APP_DIR / 'desktop_organizer_lite').rglob('*.py'))} 个 .py）")
     return 0
 
 

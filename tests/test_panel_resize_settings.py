@@ -187,12 +187,12 @@ class TestIconSizeSetting(PanelFixture):
         self.panel.settings.panel_width = 420
         self.panel.settings.bottom_height = 320
         self.panel._apply_layout(False, False, True)
-        self.assertEqual(self.panel.layout.window_size(), (420, 560))
+        self.assertEqual(self.panel.layout.window_size(), (420, 612))
         self.click(HitTarget.RESET_SIZE)
         self.assertEqual(self.panel.settings.panel_width, config.PANEL_WIDTH_DEFAULT)
         self.assertEqual(self.panel.settings.bottom_height, config.BOTTOM_HEIGHT_DEFAULT)
-        # 设置面板打开时内容区至少 250，因此窗口高度为 240 + 250
-        self.assertEqual(self.panel.layout.window_size(), (260, 490))
+        # 设置面板打开时内容区至少 372，因此窗口高度为 240 + 372
+        self.assertEqual(self.panel.layout.window_size(), (260, 612))
         self.assertEqual(self.saved_settings()["panel_width"], config.PANEL_WIDTH_DEFAULT)
 
 

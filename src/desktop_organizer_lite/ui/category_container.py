@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..core import i18n
 from ..core.organizer import Organizer
 from ..win32 import gdi as G
 from ..win32 import gdiplus
@@ -77,6 +78,8 @@ class CategoryContainerView:
             )
         )
         self.category: str = ""
+        # 界面语言（面板注入）：只影响标题与空态文案，目录名始终是中文。
+        self.language: str = "zh"
         self.items: list[CategoryItem] = []
         self.scroll_row: int = 0
         self.hover_index: int | None = None
@@ -265,7 +268,10 @@ class CategoryContainerView:
             rect.x + s(CONTAINER_MARGIN_X), rect.y,
             rect.w - s(CONTAINER_MARGIN_X * 2), s(CONTAINER_TITLE_H),
         )
-        title = f"{self.category} · {len(self.items)} 项"
+        title = "{} · {}".format(
+            i18n.display_category(self.category, self.language),
+            i18n.tr("items", self.language, n=len(self.items)),
+        )
         G.draw_text_ellipsis(
             hdc, title_rect.as_tuple(), title, theme.TEXT_MAIN, gdi,
             11, True, T.DT_LEFT,
@@ -277,7 +283,8 @@ class CategoryContainerView:
             empty_rect = (rect.x + s(CONTAINER_MARGIN_X), grid.y,
                           rect.x + rect.w - s(CONTAINER_MARGIN_X), grid.y + max(grid_h, s(60)))
             G.draw_text_ellipsis(
-                hdc, empty_rect, "暂无文件", theme.EMPTY_HINT_COLOR, gdi,
+                hdc, empty_rect, i18n.tr("empty_items", self.language),
+                theme.EMPTY_HINT_COLOR, gdi,
                 11, False, T.DT_CENTER,
             )
             return

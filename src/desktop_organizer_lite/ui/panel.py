@@ -6,8 +6,10 @@ from __future__ import annotations
 import datetime
 import math
 import time
+import traceback
 
 from .. import config
+from ..core import i18n, startup
 from ..core.lunar import LunarCalendar
 from ..core.organizer import OrganizeResult, Organizer
 from ..core.settings import Settings, SettingsStore
@@ -22,7 +24,7 @@ from .calendar_view import CalendarView
 from .category_container import CategoryContainerView
 from .icon_cache import IconCache
 from .context_menu import ContextMenu
-from .layout import ICON_SIZE_TARGETS, HitTarget, Layout, tag_index
+from .layout import ICON_SIZE_TARGETS, LANGUAGE_TARGETS, HitTarget, Layout, tag_index
 from ..win32.inputbox import ask_text
 
 WEEKDAY_LABELS = ("一", "二", "三", "四", "五", "六", "日")
@@ -37,6 +39,11 @@ TAG_TO_CATEGORY = {
 ICON_TARGET_TO_SIZE = {
     target: size for target, (_label, size) in zip(ICON_SIZE_TARGETS, config.ICON_SIZE_CHOICES)
 }
+LANGUAGE_TARGET_TO_CODE = dict(
+    zip(LANGUAGE_TARGETS, [code for code, _label in i18n.LANGUAGES])
+)
+LANGUAGE_CHIP_LABELS = [label for _code, label in i18n.LANGUAGES]
+ICON_LABEL_KEYS = ("icon_small", "icon_medium", "icon_large", "icon_xlarge")
 
 
 class FloatingPanel(Win32Window):
@@ -96,7 +103,9 @@ class FloatingPanel(Win32Window):
             x, y, *self.layout.window_size()
         )
         self.time_text: str = datetime.datetime.now().strftime("%H:%M:%S")
-        self.date_text: str = self.lunar.format_date_line(datetime.date.today())
+        # 界面语言随设置持久化；非中文只显示公历日期。
+        self.lang: str = i18n.normalize_language(self.settings.language)
+        self.date_text: str = self._compose_date_text(datetime.date.today())
         self.active_tag: str = ""
         self.last_category: str = self.categories[min(1, len(self.categories) - 1)]
         self.notice_text: str = ""
@@ -130,6 +139,15 @@ class FloatingPanel(Win32Window):
         """读取当前屏幕 DPI（窗口创建前调用回退 96）。"""
         return 96
 
+    def tr(self, key: str, **kwargs: object) -> str:
+        """按当前语言取界面文案。"""
+        return i18n.tr(key, self.lang, **kwargs)
+
+    def _compose_date_text(self, date: datetime.date) -> str:
+        """日期行：中文用「公历 + 农历」，其余语言只显示公历。"""
+        lunar_text = self.lunar.format_date_line(date) if i18n.shows_lunar(self.lang) else ""
+        return i18n.date_line(date, self.lang, lunar_text)
+
     def _build_layout(
         self,
         calendar_open: bool = False,
@@ -161,6 +179,7 @@ class FloatingPanel(Win32Window):
         else:
             W.set_window_bottom(self.hwnd)
             self._z_at_bottom = True
+        self.container_view.language = self.lang
         self.set_timer(config.CLOCK_TIMER_ID, config.CLOCK_TIMER_MS)
         self._register_drop_target()
         self.invalidate()
@@ -211,7 +230,9 @@ class FloatingPanel(Win32Window):
         s = self.layout.scale
         G.fill_rect(hdc, self.layout.title_rect.as_tuple(), theme.CARD_COLOR, self.gdi)
         if self.layout.expanded:
-            G.draw_text(hdc, s(10), s(6), config.APP_NAME, theme.TEXT_MAIN, self.gdi, 14, True)
+            G.draw_text(
+                hdc, s(10), s(6), self.tr("app_title"), theme.TEXT_MAIN, self.gdi, 14, True,
+            )
             collapse = self.layout.collapse_rect
             cx = collapse.x + collapse.w // 2
             cy = collapse.y + collapse.h // 2
@@ -295,13 +316,19 @@ class FloatingPanel(Win32Window):
                 G.round_rect(hdc, rect.as_tuple(), theme.ACCENT_BG, theme.CORNER_RADIUS_PX, self.gdi)
             if active:
                 G.round_rect(hdc, rect.as_tuple(), theme.ACCENT_BG, theme.CORNER_RADIUS_PX, self.gdi)
-            tw, th = G.text_size(hdc, category, self.gdi, 12, active)
+            label = i18n.display_category(category, self.lang)
+            # 外语标签较长时自动降字号，避免相邻标签文字粘连。
+            font_size = 12
+            tw, th = G.text_size(hdc, label, self.gdi, font_size, active)
+            while font_size > 9 and tw > rect.w - s(4):
+                font_size -= 1
+                tw, th = G.text_size(hdc, label, self.gdi, font_size, active)
             tx = rect.x + max(0, (rect.w - tw) // 2)
             ty = rect.y + max(0, (rect.h - th) // 2) - s(1)
             highlight = active or self.drop_category == category
             G.draw_text(
-                hdc, tx, ty, category,
-                theme.ACCENT if highlight else theme.TEXT_SUB, self.gdi, 12, highlight,
+                hdc, tx, ty, label,
+                theme.ACCENT if highlight else theme.TEXT_SUB, self.gdi, font_size, highlight,
             )
 
     def draw_actions(self, hdc: int, clip: tuple[int, int, int, int]) -> None:
@@ -309,7 +336,7 @@ class FloatingPanel(Win32Window):
         s = self.layout.scale
         primary = self.layout.organize_rect
         G.round_rect(hdc, primary.as_tuple(), theme.CARD_COLOR, theme.CORNER_RADIUS_PX, self.gdi)
-        label = "还原桌面" if self.organized else "桌面整理"
+        label = self.tr("organize")
         tw, th = G.text_size(hdc, label, self.gdi, 13, True)
         G.draw_text(
             hdc, primary.x + (primary.w - tw) // 2,
@@ -319,7 +346,9 @@ class FloatingPanel(Win32Window):
 
         calc = self.layout.calc_rect
         G.round_rect(hdc, calc.as_tuple(), theme.CARD_COLOR, theme.CORNER_RADIUS_PX, self.gdi)
-        G.draw_text_ellipsis(hdc, calc.as_tuple(), "计算器", theme.TEXT_MAIN, self.gdi, 11)
+        G.draw_text_ellipsis(
+            hdc, calc.as_tuple(), self.tr("calculator"), theme.TEXT_MAIN, self.gdi, 11,
+        )
 
         gear = self.layout.settings_button_rect
         gear_active = self.layout.settings_open
@@ -329,7 +358,7 @@ class FloatingPanel(Win32Window):
             theme.CORNER_RADIUS_PX, self.gdi,
         )
         G.draw_text_ellipsis(
-            hdc, gear.as_tuple(), "设置",
+            hdc, gear.as_tuple(), self.tr("settings"),
             theme.ACCENT if gear_active else theme.TEXT_MAIN, self.gdi, 11, gear_active,
         )
 
@@ -341,7 +370,7 @@ class FloatingPanel(Win32Window):
             return
         G.fill_rect(hdc, rect.as_tuple(), theme.CAL_BG, self.gdi)
         G.draw_line(hdc, 0, rect.y, self.layout.w, rect.y, theme.DIVIDER_COLOR, self.gdi)
-        header = self.calendar.header_text()
+        header = self.calendar.header_text(self.lang)
         hw, _ = G.text_size(hdc, header, self.gdi, 13, True)
         G.draw_text(
             hdc, rect.x + max(0, (rect.w - hw) // 2), rect.y + s(6),
@@ -349,12 +378,15 @@ class FloatingPanel(Win32Window):
         )
         G.draw_text(hdc, self.layout.cal_prev_rect.x + s(5), self.layout.cal_prev_rect.y, "‹", theme.ACCENT, self.gdi, 16, True)
         G.draw_text(hdc, self.layout.cal_next_rect.x + s(5), self.layout.cal_next_rect.y, "›", theme.ACCENT, self.gdi, 16, True)
-        G.draw_text(hdc, self.layout.cal_today_rect.x + s(8), self.layout.cal_today_rect.y + s(3), "今天", theme.TEXT_SUB, self.gdi, 11)
+        G.draw_text(
+            hdc, self.layout.cal_today_rect.x + s(8), self.layout.cal_today_rect.y + s(3),
+            self.tr("today"), theme.TEXT_SUB, self.gdi, 11,
+        )
 
         week_y = rect.y + s(32)
         grid = self.layout.calendar_grid_rect
         col_w = grid.w // 7
-        for index, label in enumerate(WEEKDAY_LABELS):
+        for index, label in enumerate(i18n.weekday_header(self.lang)):
             G.draw_text(
                 hdc, grid.x + index * col_w + s(6), week_y,
                 label, theme.TEXT_SUB, self.gdi, 11,
@@ -372,19 +404,31 @@ class FloatingPanel(Win32Window):
                 main_color = theme.ACCENT if is_today else (theme.TEXT_MAIN if cell.in_month else theme.TEXT_SUB)
                 sub_color = theme.TEXT_SUB
                 G.draw_text(hdc, cx + s(5), cy + s(2), str(cell.date.day), main_color, self.gdi, 12, is_today)
-                G.draw_text(hdc, cx + s(4), cy + s(17), cell.label(), sub_color, self.gdi, 9)
+                if i18n.shows_lunar(self.lang):
+                    G.draw_text(
+                        hdc, cx + s(4), cy + s(17), cell.label(), sub_color, self.gdi, 9,
+                    )
 
     def draw_settings(self, hdc: int, clip: tuple[int, int, int, int]) -> None:
-        """绘制设置面板：图标大小四档、恢复默认尺寸与卸载入口。"""
+        """绘制设置面板：图标尺寸、语言、还原、公共桌面、开机启动、卸载与版本号。"""
         s = self.layout.scale
         rect = self.layout.settings_rect
         if rect.w <= 0 or rect.h <= 0:
             return
         G.fill_rect(hdc, rect.as_tuple(), theme.CAL_BG, self.gdi)
         G.draw_line(hdc, 0, rect.y, self.layout.w, rect.y, theme.DIVIDER_COLOR, self.gdi)
-        G.draw_text(hdc, s(8), rect.y + s(5), "设置", theme.TEXT_MAIN, self.gdi, 11, True)
-        G.draw_text(hdc, s(8), rect.y + s(29), "图标大小", theme.TEXT_SUB, self.gdi, 10)
-        for index, (label, size) in enumerate(config.ICON_SIZE_CHOICES):
+        G.draw_text(
+            hdc, s(8), rect.y + s(5), self.tr("settings"), theme.TEXT_MAIN, self.gdi, 11, True,
+        )
+        # 右对齐显示版本号，方便确认当前装的是哪一版。
+        version = "v" + config.APP_VERSION
+        vw, _vh = G.text_size(hdc, version, self.gdi, 10)
+        G.draw_text(
+            hdc, rect.w - s(8) - vw, rect.y + s(8), version,
+            theme.EMPTY_HINT_COLOR, self.gdi, 10,
+        )
+        G.draw_text(hdc, s(8), rect.y + s(29), self.tr("icon_size"), theme.TEXT_SUB, self.gdi, 10)
+        for index, (_label, size) in enumerate(config.ICON_SIZE_CHOICES):
             if index >= len(self.layout.setting_chip_rects):
                 break
             chip = self.layout.setting_chip_rects[index]
@@ -394,67 +438,102 @@ class FloatingPanel(Win32Window):
                 theme.ACCENT_BG if active else theme.CARD_COLOR, 4, self.gdi,
             )
             G.draw_text_ellipsis(
-                hdc, chip.as_tuple(), label,
+                hdc, chip.as_tuple(), self.tr(ICON_LABEL_KEYS[index]),
                 theme.ACCENT if active else theme.TEXT_MAIN, self.gdi, 11, active,
             )
+        # 语言四选一；非中文不显示农历。
+        G.draw_text(
+            hdc, s(8), self.layout.language_label_rect.y, self.tr("language"),
+            theme.TEXT_SUB, self.gdi, 10,
+        )
+        for index, (code, label) in enumerate(i18n.LANGUAGES):
+            if index >= len(self.layout.language_chip_rects):
+                break
+            chip = self.layout.language_chip_rects[index]
+            active = self.lang == code
+            G.round_rect(
+                hdc, chip.as_tuple(),
+                theme.ACCENT_BG if active else theme.CARD_COLOR, 4, self.gdi,
+            )
+            G.draw_text_ellipsis(
+                hdc, chip.as_tuple(), label,
+                theme.ACCENT if active else theme.TEXT_MAIN, self.gdi, 10, active,
+            )
+        # 还原桌面：把整理进分类的文件全部放回桌面。
+        restore = self.layout.restore_rect
+        G.round_rect(hdc, restore.as_tuple(), theme.CARD_COLOR, 4, self.gdi)
+        G.draw_text_ellipsis(
+            hdc, restore.as_tuple(), self.tr("restore"), theme.TEXT_MAIN, self.gdi, 11,
+        )
         reset = self.layout.reset_size_rect
         G.round_rect(hdc, reset.as_tuple(), theme.CARD_COLOR, 4, self.gdi)
         G.draw_text_ellipsis(
-            hdc, reset.as_tuple(), "恢复默认窗口尺寸", theme.TEXT_MAIN, self.gdi, 11,
+            hdc, reset.as_tuple(), self.tr("reset_window"), theme.TEXT_MAIN, self.gdi, 11,
         )
-        toggle = self.layout.public_toggle_rect
-        public_on = bool(self.settings.organize_public_desktop)
-        G.round_rect(
-            hdc, toggle.as_tuple(),
-            theme.ACCENT_BG if public_on else theme.CARD_COLOR, 4, self.gdi,
-        )
-        box = s(12)
-        box_x = toggle.x + s(8)
-        box_y = toggle.y + (toggle.h - box) // 2
-        G.round_rect(
-            hdc, (box_x, box_y, box_x + box, box_y + box),
-            theme.ACCENT if public_on else theme.DIVIDER_COLOR, 3, self.gdi,
-        )
-        if public_on:
-            G.draw_text(
-                hdc, box_x + s(2), box_y - s(2), "√", theme.CAL_BG, self.gdi, 10, True,
-            )
-        G.draw_text(
-            hdc, box_x + box + s(8), toggle.y + s(5),
-            "整理公共桌面图标",
-            theme.ACCENT if public_on else theme.TEXT_MAIN, self.gdi, 11, public_on,
-        )
-        admin = W.is_user_admin()
-        G.draw_text(
-            hdc, toggle.x + toggle.w - s(34), toggle.y + s(5),
-            "已开" if public_on else "已关",
-            theme.ACCENT if public_on else theme.TEXT_SUB, self.gdi, 10,
+        self._draw_checkbox_row(
+            hdc, self.layout.public_toggle_rect, self.tr("public_label"),
+            bool(self.settings.organize_public_desktop),
         )
         hint = self.layout.public_hint_rect
+        admin = W.is_user_admin()
+        public_on = bool(self.settings.organize_public_desktop)
         G.draw_text(
-            hdc, hint.x, hint.y, "移动公共桌面图标需要管理员权限",
+            hdc, hint.x, hint.y, self.tr("public_hint_admin"),
             theme.TEXT_SUB, self.gdi, 9,
         )
         status_text = (
-            "已开启：整理时一并收纳公共桌面"
+            self.tr("public_status_on_admin")
             if public_on and admin else
-            "未以管理员身份运行，公共桌面图标将被跳过"
+            self.tr("public_status_on_noadmin")
             if public_on else
-            "开启后会把所有用户共用的桌面图标一并整理"
+            self.tr("public_status_off")
         )
         G.draw_text(
             hdc, hint.x, hint.y + s(14), status_text,
             theme.DANGER if (public_on and not admin) else theme.EMPTY_HINT_COLOR,
             self.gdi, 9,
         )
+        # 开机启动：勾选即写入 HKCU 的 Run 注册项，取消即删除。
+        self._draw_checkbox_row(
+            hdc, self.layout.startup_toggle_rect, self.tr("startup"),
+            startup.is_enabled(),
+        )
         uninstall = self.layout.uninstall_rect
         G.round_rect(hdc, uninstall.as_tuple(), theme.DANGER_BG, 4, self.gdi)
         G.draw_text_ellipsis(
-            hdc, uninstall.as_tuple(), "卸载本软件", theme.DANGER, self.gdi, 11, True,
+            hdc, uninstall.as_tuple(), self.tr("uninstall"), theme.DANGER, self.gdi, 11, True,
         )
         G.draw_text_ellipsis(
             hdc, self.layout.settings_hint_rect.as_tuple(),
-            "卸载不会删除桌面文件与整理记录", theme.EMPTY_HINT_COLOR, self.gdi, 9,
+            self.tr("uninstall_hint"), theme.EMPTY_HINT_COLOR, self.gdi, 9,
+        )
+
+    def _draw_checkbox_row(self, hdc: int, rect, label: str, checked: bool) -> None:
+        """绘制一行「方框 + 文字 + 已开/已关」的勾选项。"""
+        s = self.layout.scale
+        G.round_rect(
+            hdc, rect.as_tuple(),
+            theme.ACCENT_BG if checked else theme.CARD_COLOR, 4, self.gdi,
+        )
+        box = s(12)
+        box_x = rect.x + s(8)
+        box_y = rect.y + (rect.h - box) // 2
+        G.round_rect(
+            hdc, (box_x, box_y, box_x + box, box_y + box),
+            theme.ACCENT if checked else theme.DIVIDER_COLOR, 3, self.gdi,
+        )
+        if checked:
+            G.draw_text(
+                hdc, box_x + s(2), box_y - s(2), "√", theme.CAL_BG, self.gdi, 10, True,
+            )
+        G.draw_text(
+            hdc, box_x + box + s(8), rect.y + s(5), label,
+            theme.ACCENT if checked else theme.TEXT_MAIN, self.gdi, 11, checked,
+        )
+        G.draw_text(
+            hdc, rect.x + rect.w - s(34), rect.y + s(5),
+            self.tr("on") if checked else self.tr("off"),
+            theme.ACCENT if checked else theme.TEXT_SUB, self.gdi, 10,
         )
 
     def draw_grip(self, hdc: int, clip: tuple[int, int, int, int]) -> None:
@@ -478,7 +557,8 @@ class FloatingPanel(Win32Window):
         if self.drop_category:
             G.draw_text(
                 hdc, rect.x + s(4), rect.y + s(2),
-                f"松手放入「{self.drop_category}」", theme.ACCENT, self.gdi, 11, True,
+                self.tr("drop_hint", cat=i18n.display_category(self.drop_category, self.lang)),
+                theme.ACCENT, self.gdi, 11, True,
             )
             return
         if self.notice_text and time.monotonic() < self.notice_until:
@@ -498,7 +578,7 @@ class FloatingPanel(Win32Window):
         if new_time != self.time_text:
             self.time_text = new_time
             self.invalidate(self.layout.time_rect.as_tuple())
-        new_date = self.lunar.format_date_line(now.date())
+        new_date = self._compose_date_text(now.date())
         if new_date != self.date_text:
             self.date_text = new_date
             self.invalidate(self.layout.date_rect.as_tuple())
@@ -660,9 +740,12 @@ class FloatingPanel(Win32Window):
                 if index < len(self.categories):
                     self.open_category(self.categories[index])
             elif target in (HitTarget.ORGANIZE, HitTarget.RESTORE):
-                # 单一按钮按当前整理态在「桌面整理」与「还原桌面」之间切换。
-                action = HitTarget.RESTORE if self.organized else HitTarget.ORGANIZE
-                self._handle_organize_or_restore(action)
+                # 主页按钮固定整理；还原入口在设置页，各按自身语义执行。
+                self._handle_organize_or_restore(target)
+            elif target in LANGUAGE_TARGET_TO_CODE:
+                self.apply_language(LANGUAGE_TARGET_TO_CODE[target])
+            elif target == HitTarget.STARTUP:
+                self.toggle_startup()
             elif target == HitTarget.CALC:
                 self.launch_calculator()
             elif target == HitTarget.SETTINGS:
@@ -688,9 +771,20 @@ class FloatingPanel(Win32Window):
                 self.view_year, self.view_month = self.calendar.year, self.calendar.month
                 self.invalidate(self.layout.calendar_rect.as_tuple())
         except OSError:
-            self.show_notice("操作失败，请重试")
+            self._log_exception(target)
+            self.show_notice(self.tr("op_failed_retry"))
         except Exception:  # noqa: BLE001 - 任何异常都不得终止消息循环
-            self.show_notice("操作失败，请查看日志")
+            self._log_exception(target)
+            self.show_notice(self.tr("op_failed_log"))
+
+    def _log_exception(self, target: HitTarget) -> None:
+        """把界面动作的异常堆栈写进 app.log，提示语才有据可查。"""
+        try:
+            Organizer._log_event(
+                "UI FAIL {}: {}".format(target.name, traceback.format_exc())
+            )
+        except Exception:  # noqa: BLE001 - 写日志失败不得再抛
+            pass
 
     # ---------- 分类卡片增删 ----------
     def category_at(self, x: int, y: int) -> str:
@@ -709,8 +803,12 @@ class FloatingPanel(Win32Window):
         can_remove = len(self.categories) > config.CATEGORY_MIN_COUNT
         can_add = len(self.categories) < config.CATEGORY_MAX_COUNT
         items = [
-            ("add", "新建分类…", can_add),
-            ("remove", f"删除分类「{category}」", can_remove),
+            ("add", self.tr("add_category"), can_add),
+            (
+                "remove",
+                self.tr("delete_category", cat=i18n.display_category(category, self.lang)),
+                can_remove,
+            ),
         ]
         try:
             screen_x, screen_y = W.get_cursor_pos()
@@ -725,12 +823,12 @@ class FloatingPanel(Win32Window):
     def request_add_category(self) -> None:
         """弹输入框新增分类卡片；校验重名与非法字符。"""
         if len(self.categories) >= config.CATEGORY_MAX_COUNT:
-            self.show_notice(f"最多 {config.CATEGORY_MAX_COUNT} 个分类")
+            self.show_notice(self.tr("max_categories", n=config.CATEGORY_MAX_COUNT))
             return
         name = ask_text(
             self.hwnd,
-            "新建分类",
-            "请输入分类名称（最多 6 个字）",
+            self.tr("new_category_title"),
+            self.tr("new_category_prompt"),
             "",
             config.CATEGORY_NAME_MAX_LEN,
             lambda text: config.category_name_error(text, self.categories),
@@ -738,16 +836,17 @@ class FloatingPanel(Win32Window):
         if name is None:
             return
         self.apply_categories(self.categories + [config.clean_category_name(name)])
-        self.show_notice(f"已新增分类「{self.categories[-1]}」")
+        self.show_notice(self.tr(
+            "category_added", cat=i18n.display_category(self.categories[-1], self.lang),
+        ))
 
     def request_remove_category(self, category: str) -> None:
         """确认后删除分类卡片，并把其中文件全部移回桌面。"""
         if len(self.categories) <= config.CATEGORY_MIN_COUNT:
-            self.show_notice(f"至少保留 {config.CATEGORY_MIN_COUNT} 个分类")
+            self.show_notice(self.tr("min_categories", n=config.CATEGORY_MIN_COUNT))
             return
         answer = W.message_box_ex(
-            f"删除分类卡片「{category}」？\n\n"
-            "其中的文件会全部移回桌面，不会被删除。",
+            self.tr("delete_confirm", cat=i18n.display_category(category, self.lang)),
             config.APP_NAME, T.MB_YESNO | T.MB_ICONWARNING, self.hwnd,
         )
         if answer != T.IDYES:
@@ -755,15 +854,17 @@ class FloatingPanel(Win32Window):
         try:
             result = self.organizer.restore_category(category)
         except OSError:
-            self.show_notice("删除失败，请查看日志")
+            self.show_notice(self.tr("delete_failed"))
             return
         if result.failed:
-            self.show_notice(f"{len(result.failed)} 项未能移回桌面，分类已保留")
+            self.show_notice(self.tr("delete_partial", n=len(result.failed)))
             return
         remaining = [item for item in self.categories if item != category]
         self.apply_categories(remaining)
         self.organized = self.organizer.manifest_store.load().organized
-        message = f"已删除「{category}」" + (f"，{result.moved} 项已移回桌面" if result.moved else "")
+        message = self.tr("deleted", cat=i18n.display_category(category, self.lang))
+        if result.moved:
+            message += self.tr("deleted_moved_suffix", n=result.moved)
         self.show_notice(message)
 
     def apply_categories(self, categories: list[str]) -> None:
@@ -771,7 +872,7 @@ class FloatingPanel(Win32Window):
         normalized = config.normalize_categories(categories)
         if len(categories) >= config.CATEGORY_MIN_COUNT and len(normalized) != len(categories):
             # normalize 会在少于下限时整体回退，这里只接受长度一致的合法结果。
-            self.show_notice("分类名称不合法")
+            self.show_notice(self.tr("category_invalid"))
             return
         self.categories = normalized
         self.settings.categories = list(normalized)
@@ -795,12 +896,18 @@ class FloatingPanel(Win32Window):
         result: OrganizeResult
         if target == HitTarget.ORGANIZE:
             result = self.organizer.organize()
-            message = f"已整理 {result.moved} 项" if result.moved else "桌面已整理"
+            message = (
+                self.tr("organized", n=result.moved) if result.moved
+                else self.tr("already_clean")
+            )
         else:
             result = self.organizer.restore()
-            message = f"已还原 {result.moved} 项" if result.moved else "无需还原"
+            message = (
+                self.tr("restored", n=result.moved) if result.moved
+                else self.tr("nothing_to_restore")
+            )
         if result.failed:
-            message += f"，跳过 {len(result.failed)} 项"
+            message += self.tr("skipped_suffix", n=len(result.failed))
         self.organized = self.organizer.manifest_store.load().organized
         self.show_notice(message)
         if self.layout.container_open:
@@ -854,11 +961,38 @@ class FloatingPanel(Win32Window):
         self.save_position()
         self.invalidate(self.layout.settings_rect.as_tuple())
         if not enabled:
-            self.show_notice("已关闭公共桌面整理")
+            self.show_notice(self.tr("public_disabled_notice"))
         elif W.is_user_admin():
-            self.show_notice("已开启公共桌面整理")
+            self.show_notice(self.tr("public_enabled_notice"))
         else:
-            self.show_notice("已开启，但需以管理员身份运行才会生效")
+            self.show_notice(self.tr("public_enabled_noadmin_notice"))
+
+    def apply_language(self, code: str) -> None:
+        """切换界面语言：立即刷新文案、日期行与分类容器标题并持久化。"""
+        code = i18n.normalize_language(code)
+        if code == self.lang:
+            return
+        self.lang = code
+        self.settings.language = code
+        self.container_view.language = code
+        self.date_text = self._compose_date_text(datetime.date.today())
+        self.save_position()
+        self._apply_layout(
+            self.layout.calendar_open, self.layout.container_open, self.layout.settings_open
+        )
+        self.show_notice(self.tr("lang_updated"))
+
+    def toggle_startup(self) -> None:
+        """切换开机启动：写/删 HKCU 的 Run 注册项，界面即时反映结果。"""
+        enabled = not startup.is_enabled()
+        ok = startup.set_enabled(enabled)
+        if not ok:
+            self.show_notice(self.tr("startup_failed_notice"))
+        elif enabled:
+            self.show_notice(self.tr("startup_on_notice"))
+        else:
+            self.show_notice(self.tr("startup_off_notice"))
+        self.invalidate(self.layout.settings_rect.as_tuple())
 
     def apply_icon_size(self, size: int) -> None:
         """应用图标尺寸档位：立即重建网格并持久化。"""
@@ -872,7 +1006,7 @@ class FloatingPanel(Win32Window):
         )
         if self.layout.container_open:
             self.container_view.refresh(self.layout)
-        self.show_notice("图标大小已更新")
+        self.show_notice(self.tr("icon_size_updated"))
 
     def reset_window_size(self) -> None:
         """把窗口宽度与内容区高度恢复为出厂默认值。"""
@@ -882,45 +1016,41 @@ class FloatingPanel(Win32Window):
             self.layout.calendar_open, self.layout.container_open, self.layout.settings_open
         )
         self.save_position()
-        self.show_notice("已恢复默认窗口尺寸")
+        self.show_notice(self.tr("window_size_reset"))
 
     def request_uninstall(self) -> None:
         """确认并启动系统卸载程序；未安装时引导使用系统「应用」列表。"""
         uninstaller = find_uninstaller()
         if uninstaller is None:
             answer = W.message_box_ex(
-                "当前为免安装（U 盘）运行，未找到卸载程序。\n\n"
-                "是否打开 Windows「设置 - 应用」手动卸载？\n"
-                "也可以先退出本程序，再直接删除安装目录。",
-                config.APP_NAME, T.MB_YESNO | T.MB_ICONQUESTION, self.hwnd,
+                self.tr("uninstall_not_installed"),
+                self.tr("app_title"), T.MB_YESNO | T.MB_ICONQUESTION, self.hwnd,
             )
             if answer == T.IDYES:
                 W.shell_execute("ms-settings:appsfeatures", "open")
             return
         if self.organized:
             answer = W.message_box_ex(
-                "桌面文件目前仍处于整理状态。\n\n"
-                "「是」先还原桌面再卸载；\n"
-                "「否」直接卸载（文件保留在「桌面整理」文件夹）；\n"
-                "「取消」暂不卸载。",
-                config.APP_NAME, T.MB_YESNOCANCEL | T.MB_ICONQUESTION, self.hwnd,
+                self.tr("uninstall_organized"),
+                self.tr("app_title"), T.MB_YESNOCANCEL | T.MB_ICONQUESTION, self.hwnd,
             )
             if answer == T.IDCANCEL:
                 return
             if answer == T.IDYES:
                 self._handle_organize_or_restore(HitTarget.RESTORE)
         answer = W.message_box_ex(
-            f"确定要卸载「{config.APP_NAME}」吗？\n\n"
-            "· 程序本体与安装目录将被移除\n"
-            "· 桌面文件与「桌面整理」目录不会被删除\n"
-            f"· 设置与整理记录保留在 {config.get_app_data_dir()}",
-            config.APP_NAME, T.MB_YESNO | T.MB_ICONWARNING, self.hwnd,
+            self.tr(
+                "uninstall_confirm",
+                app=self.tr("app_title"),
+                dir=config.get_app_data_dir(),
+            ),
+            self.tr("app_title"), T.MB_YESNO | T.MB_ICONWARNING, self.hwnd,
         )
         if answer != T.IDYES:
             return
         self.save_position()
         if not launch_uninstaller(uninstaller):
-            self.show_notice("无法启动卸载程序，请到系统「应用」中卸载")
+            self.show_notice(self.tr("uninstall_launch_failed"))
             return
         self.destroy()
 
@@ -998,7 +1128,7 @@ class FloatingPanel(Win32Window):
         try:
             result = self.organizer.import_paths(paths, category)
         except (OSError, ValueError):
-            self.show_notice("拖入失败，请查看日志")
+            self.show_notice(self.tr("drop_failed"))
             return DROPEFFECT_NONE
         if result.moved:
             self.organized = self.organizer.manifest_store.load().organized
@@ -1006,13 +1136,18 @@ class FloatingPanel(Win32Window):
             if self.layout.container_open:
                 self.container_view.refresh(self.layout)
                 self.invalidate(self.layout.container_rect.as_tuple())
-            suffix = f"，跳过 {len(result.failed)} 项" if result.failed else ""
-            self.show_notice(f"已放入「{category}」{result.moved} 项{suffix}")
+            suffix = self.tr("skipped_suffix", n=len(result.failed)) if result.failed else ""
+            self.show_notice(self.tr(
+                "drop_done",
+                cat=i18n.display_category(category, self.lang),
+                n=result.moved,
+                suffix=suffix,
+            ))
             return DROPEFFECT_MOVE
         if result.failed:
-            self.show_notice(f"拖入失败 {len(result.failed)} 项，请查看日志")
+            self.show_notice(self.tr("drop_failed_count", n=len(result.failed)))
         else:
-            self.show_notice("该文件已在对应分类中")
+            self.show_notice(self.tr("already_in_category"))
         return DROPEFFECT_NONE
 
     def launch_calculator(self) -> None:

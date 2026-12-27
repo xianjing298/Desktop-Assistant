@@ -90,7 +90,7 @@ class TestSettings(unittest.TestCase):
             {
                 "pos_x", "pos_y", "expanded", "always_on_top", "zorder_v2",
                 "panel_width", "bottom_height", "icon_size", "categories",
-                "organize_public_desktop",
+                "organize_public_desktop", "language",
             },
         )
 

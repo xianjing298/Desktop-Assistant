@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "先净桌面助手"
-APP_VERSION = "1.3.7"
+APP_VERSION = "1.4.3"
 CATEGORY_ROOT_NAME = "桌面整理"
 APP_SHORTCUT_NAME = "先净桌面助手.lnk"
 LOCAL_APPDATA_DIR_NAME = "DesktopOrganizerLite"
