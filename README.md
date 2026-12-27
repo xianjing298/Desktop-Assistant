@@ -79,3 +79,9 @@ python tools\build_installer.py    :: 调用 ISCC 生成 build\output\先净桌�
   在其他机器上改动时注意不要转成 UTF-8，否则 cmd 里会显示乱码。
 - 项目可在 U 盘上直接开发：路径解析全部走 `SHGetKnownFolderPath`，与盘符无关；
   exFAT 盘上需执行一次 `git config --global --add safe.directory <项目路径>`。
+
+## 授权
+
+本作品保留所有权利（All rights reserved），详见 [LICENSE](LICENSE)。
+
+未经作者书面许可，不得复制、修改、再分发或用于商业用途；Fork 副本仅限个人学习与评估。
