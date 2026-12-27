@@ -1,0 +1,21 @@
+# 构建产物
+build/
+*.exe
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 本地数据与日志
+app.log
+app.log.*
+manifest.json
+manifest.json.bak
+settings.json
+
+# 编辑器/系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

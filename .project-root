@@ -1,0 +1,8 @@
+# 项目根标识文件
+# 项目名称：先净桌面助手（DesktopAssistantLite）
+# 用途：标记本目录为「先净桌面助手」可移植项目根目录，供脚本/人工定位使用。
+# 本文件与盘符无关；移动项目到任意盘符或任意电脑后仍可直接使用。
+# 定位方式：从任意子目录向上查找 .project-root，或设置环境变量 PROJECT_ROOT 指向本文件所在目录。
+project_name=先净桌面助手
+marker=.project-root
+portable=true

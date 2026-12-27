@@ -1,0 +1,438 @@
+classDiagram
+    direction LR
+
+    class Config {
+        <<module 修改>>
+        +str APP_NAME
+        +str APP_VERSION = "1.1.0"
+        +str CATEGORY_ROOT_NAME
+        +tuple CATEGORIES
+        +dict EXT_TO_CATEGORY
+        +int CLOCK_TIMER_ID = 1
+        +int CLOCK_TIMER_MS = 1000
+        +get_desktop_path() Path
+        +get_local_appdata() Path
+        +get_category_root() Path
+        +get_manifest_path() Path
+        +get_settings_path() Path
+        +get_log_path() Path
+    }
+
+    class Win32Types {
+        <<module 修改>>
+        +SHFILEINFOW
+        +RECT
+        +POINT
+        +MSG
+        +WNDCLASSW
+        +PAINTSTRUCT
+        +LOGFONTW
+        +WM_PAINT
+        +WM_TIMER
+        +WM_SETCURSOR
+        +WM_MOUSEWHEEL
+        +WM_LBUTTONDBLCLK
+        +WM_LBUTTONDOWN
+        +WM_DPICHANGED
+        +CS_DBLCLKS
+        +IDC_ARROW
+        +SHGFI_ICON
+        +SHGFI_LARGEICON
+        +SHGFI_USEFILEATTRIBUTES
+        +DT_END_ELLIPSIS
+        +DI_NORMAL
+        +WS_EX_TOOLWINDOW
+        +WS_EX_TOPMOST
+        +WS_EX_NOACTIVATE
+        +WS_EX_LAYERED
+    }
+
+    class Win32API {
+        <<module 修改>>
+        +set_dpi_awareness() None
+        +get_desktop_path() Path
+        +load_arrow_cursor() int
+        +set_arrow_cursor() None
+        +get_file_icon(path, use_file_attributes) int
+        +destroy_icon(hicon) None
+        +draw_icon(hdc, hicon, x, y, cx, cy) None
+        +draw_text_ellipsis(hdc, rect, text, color, gdi, size_px) None
+        +get_file_attributes(path) int
+        +shell_open(path) bool
+        +shell_execute(file, verb) bool
+        +set_window_topmost(hwnd, on) None
+        +notify_directory_changed(path) None
+        +message_box(title, text) int
+        +register_window_message(name) int
+        +broadcast_message(msg) None
+        +get_work_area() tuple
+        +get_shortcut_info(path) tuple
+    }
+
+    class Win32Window {
+        <<修改>>
+        +int hwnd
+        +bool visible
+        +int dpi
+        +set~int~ _timers
+        +register() None
+        +create() None
+        +show() None
+        +hide() None
+        +set_pos(x, y, w, h) None
+        +invalidate(rect) None
+        +set_timer(timer_id, ms) None
+        +kill_timer(timer_id) None
+        +run_message_loop() int
+        +on_message(msg, wparam, lparam) int
+        +on_paint(hdc, paint_rect) None
+        +on_timer(timer_id) None
+        +on_lbutton_down(x, y) None
+        +on_lbutton_up(x, y) None
+        +on_lbutton_dblclk(x, y) None
+        +on_mouse_move(x, y) None
+        +on_mouse_wheel(delta, x, y) None
+        +on_dpi_changed(dpi) None
+        +on_destroy() None
+        +destroy() None
+    }
+
+    class GdiResources {
+        <<修改>>
+        +dict brushes
+        +dict fonts
+        +dict pens
+        +int dpi
+        +brush(color) int
+        +pen(color, width) int
+        +font(size_px, bold, mono) int
+        +scale(px) int
+        +close() None
+    }
+
+    class Theme {
+        <<module 修改>>
+        +int BG_COLOR
+        +int CARD_COLOR
+        +int CARD_HOVER
+        +int TEXT_MAIN
+        +int TEXT_SUB
+        +int ACCENT
+        +int ACCENT_BG
+        +int SCROLLBAR_COLOR
+        +int EMPTY_HINT_COLOR
+        +str FONT_FAMILY
+        +str MONO_FAMILY
+        +int CORNER_RADIUS_PX
+    }
+
+    class CategoryItem {
+        <<新增 dataclass>>
+        +str name
+        +str display_name
+        +Path path
+        +bool is_dir
+        +str suffix
+        +icon_key() str
+    }
+
+    class IconCache {
+        <<新增>>
+        +int max_size
+        +OrderedDict~str,int~ _lru
+        +int _fallback_icon
+        +Callable _provider
+        +get(item) int
+        +_fallback() int
+        +clear() None
+        +size() int
+    }
+
+    class CategoryContainerView {
+        <<新增>>
+        +Organizer organizer
+        +IconCache icon_cache
+        +str category
+        +list~CategoryItem~ items
+        +int scroll_row
+        +int hover_index
+        +int selected_index
+        +open(category, layout) None
+        +close() None
+        +refresh() None
+        +scan(directory) list~CategoryItem~
+        +hit_index(x, y, layout) int
+        +set_hover(x, y, layout) bool
+        +set_selected(index) None
+        +on_wheel(delta, layout) bool
+        +max_scroll_row(layout) int
+        +draw(hdc, layout, gdi) None
+    }
+
+    class HitTarget {
+        <<enumeration 修改>>
+        NONE
+        TITLE_BAR
+        COLLAPSE
+        EXPAND
+        CLOSE
+        DATE_ROW
+        TAG_PROGRAM
+        TAG_IMAGE
+        TAG_DOCUMENT
+        TAG_ARCHIVE
+        TAG_FOLDER
+        TAG_OTHER
+        ORGANIZE
+        RESTORE
+        CALC
+        CAL_PREV
+        CAL_NEXT
+        CAL_TODAY
+    }
+
+    class Layout {
+        <<修改>>
+        +int dpi
+        +bool expanded
+        +bool calendar_open
+        +bool container_open
+        +Rect title_rect
+        +Rect time_rect
+        +Rect date_rect
+        +Rect tag_row_rect
+        +Rect action_row_rect
+        +Rect organize_rect
+        +Rect calc_rect
+        +Rect notice_rect
+        +Rect calendar_rect
+        +Rect container_rect
+        +list hit_boxes
+        +window_size() tuple
+        +hit_test(x, y) HitTarget
+        +rebuild() None
+        +intersects(zone, paint_rect) bool
+    }
+
+    class FloatingPanel {
+        <<修改>>
+        +Organizer organizer
+        +SettingsStore settings_store
+        +Layout layout
+        +GdiResources gdi
+        +IconCache icon_cache
+        +CategoryContainerView container_view
+        +str time_text
+        +str date_text
+        +str active_tag
+        +str notice_text
+        +int view_year
+        +int view_month
+        +CalendarView calendar
+        +bool organized
+        +bool always_on_top
+        +bool dragging
+        +start() None
+        +on_paint(hdc, paint_rect) None
+        +draw_title(hdc, clip) None
+        +draw_time(hdc, clip) None
+        +draw_date(hdc, clip) None
+        +draw_tags(hdc, clip) None
+        +draw_actions(hdc, clip) None
+        +draw_calendar(hdc, clip) None
+        +draw_notice(hdc, clip) None
+        +on_timer(timer_id) None
+        +on_lbutton_down(x, y) None
+        +on_lbutton_up(x, y) None
+        +on_lbutton_dblclk(x, y) None
+        +on_mouse_move(x, y) None
+        +on_mouse_wheel(delta, x, y) None
+        +on_message(msg, wparam, lparam) int
+        +_apply_layout(calendar_open, container_open) None
+        +toggle_calendar() None
+        +toggle_category(category) None
+        +_handle_organize_or_restore(target) None
+        +launch_calculator() None
+        +show_notice(text) None
+        +save_position() None
+        +on_destroy() None
+    }
+
+    class CalendarCell {
+        +date date
+        +bool in_month
+        +int lunar_month
+        +int lunar_day
+        +bool is_leap
+        +str gan_zhi
+        +str zodiac
+        +label() str
+    }
+
+    class CalendarView {
+        +int year
+        +int month
+        +prev_month() None
+        +next_month() None
+        +today() None
+        +set_bounds(min_date, max_date) None
+        +header_text() str
+        +weeks() list
+    }
+
+    class LunarDate {
+        +int lunar_year
+        +int lunar_month
+        +int lunar_day
+        +bool is_leap
+        +str gan_zhi
+        +str zodiac
+        +month_name() str
+        +day_name() str
+    }
+
+    class LunarData {
+        <<module>>
+        +list LUNAR_INFO
+        +date BASE_DATE
+    }
+
+    class LunarCalendar {
+        +lunar_from_date(date) LunarDate
+        +month_cells(year, month) list
+        +gan_zhi_shengxiao(lunar_year) tuple
+        +format_date_line(date) str
+    }
+
+    class MoveRecord {
+        +str source_name
+        +str category
+        +str stored_name
+    }
+
+    class Manifest {
+        +int schema_version
+        +bool organized
+        +str desktop_snapshot
+        +list items
+        +str updated_at
+    }
+
+    class ManifestStore {
+        +Path path
+        +load() Manifest
+        +save(manifest) None
+        +clear() None
+        +backup_corrupt() None
+    }
+
+    class Settings {
+        <<修改>>
+        +int pos_x
+        +int pos_y
+        +bool expanded
+        +bool always_on_top
+    }
+
+    class SettingsStore {
+        +Path path
+        +load() Settings
+        +save(settings) None
+    }
+
+    class CategoryRule {
+        <<enumeration>>
+        PROGRAM
+        IMAGE
+        DOCUMENT
+        ARCHIVE
+        FOLDER
+        OTHER
+    }
+
+    class Classifier {
+        +dict EXT_MAP
+        +set EXCLUDED_NAMES
+        +classify(path, category_root, app_shortcut) CategoryRule
+        +is_excluded(path, category_root) bool
+    }
+
+    class OrganizeResult {
+        +int moved
+        +int skipped
+        +list failed
+        +bool already_clean
+    }
+
+    class Organizer {
+        <<修改>>
+        +Path desktop
+        +Path category_root
+        +ManifestStore manifest_store
+        +Classifier classifier
+        +ensure_category_dirs() None
+        +organize() OrganizeResult
+        +restore() OrganizeResult
+        +unique_target(directory, name) Path
+        +_move_safe(src, dst) bool
+    }
+
+    class SingleInstance {
+        +int handle
+        +int activate_msg
+        +acquire() bool
+        +notify_existing() None
+        +release() None
+    }
+
+    class Main {
+        <<module>>
+        +main() int
+    }
+
+    Main ..> Config : reads
+    Main ..> Win32API : init
+    Main ..> SingleInstance : acquires
+    Main ..> ManifestStore : constructs
+    Main ..> SettingsStore : constructs
+    Main ..> Organizer : constructs
+    Main ..> FloatingPanel : starts
+
+    Win32Window <|-- FloatingPanel : inherits
+    Win32Window ..> Win32API : wraps
+    Win32Window ..> Win32Types : uses
+    FloatingPanel *-- Layout : owns
+    FloatingPanel *-- GdiResources : owns
+    FloatingPanel *-- IconCache : owns
+    FloatingPanel *-- CategoryContainerView : owns
+    FloatingPanel ..> CalendarView : renders
+    FloatingPanel ..> LunarCalendar : formats
+    FloatingPanel ..> Organizer : organize/restore
+    FloatingPanel ..> SettingsStore : persists
+    FloatingPanel ..> Win32API : shell_open/shell_execute
+    GdiResources ..> Theme : colors
+    GdiResources ..> Win32API : DrawTextW/DrawIconEx
+    Layout ..> HitTarget : returns
+
+    CategoryContainerView *-- IconCache : uses
+    CategoryContainerView ..> Organizer : category_root
+    CategoryContainerView "1" *-- "0..*" CategoryItem : scans
+    CategoryContainerView ..> GdiResources : draws
+    CategoryContainerView ..> Layout : geometry
+    IconCache ..> Win32API : SHGetFileInfoW/DestroyIcon
+
+    CalendarView ..> LunarCalendar : queries
+    CalendarView "1" *-- "*" CalendarCell : contains
+    LunarCalendar ..> LunarDate : returns
+    LunarCalendar *-- LunarData : embeds
+
+    Organizer ..> Classifier : classifies
+    Organizer ..> ManifestStore : loads/saves
+    Organizer ..> Win32API : SHChangeNotify
+    Organizer ..> Config : paths
+    Organizer ..> OrganizeResult : returns
+    Classifier ..> CategoryRule : returns
+
+    ManifestStore "1" *-- "1" Manifest : loads/saves
+    Manifest "1" *-- "0..*" MoveRecord : contains
+    SettingsStore "1" *-- "1" Settings : loads/saves

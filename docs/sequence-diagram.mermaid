@@ -1,0 +1,187 @@
+sequenceDiagram
+    autonumber
+    actor User as 用户
+    participant W32 as Win32API / 消息循环
+    participant Win as Win32Window
+    participant Panel as FloatingPanel
+    participant Lay as Layout
+    participant View as CategoryContainerView
+    participant Cache as IconCache
+    participant GDI as GdiResources
+    participant Org as Organizer
+    participant Cls as Classifier
+    participant Man as ManifestStore
+    participant Lunar as LunarCalendar
+    participant Cal as CalendarView
+
+    Note over User,Org: ① 启动（仅 1 秒时钟，无自动整理定时器）
+    User->>Panel: 启动 / 单实例唤醒
+    Panel->>Win: register() style=CS_DBLCLKS, hCursor=IDC_ARROW
+    Panel->>W32: SetTimer(CLOCK_TIMER_ID=1, 1000)
+    Panel->>Lay: Layout(dpi, expanded, calendar_open=False, container_open=False)
+    Panel->>Cache: IconCache(max_size=256)
+    Panel->>View: CategoryContainerView(organizer, icon_cache)
+    Panel->>Lunar: format_date_line(today)
+    Lunar-->>Panel: "12月27日 星期日 丙午·马·冬月十九"
+    loop 每秒 WM_TIMER(id=1)
+        W32-->>Panel: WM_TIMER(1)
+        Panel->>Panel: 更新 time_text = HH:MM:SS
+        Panel->>W32: InvalidateRect(time_rect) 仅局部重绘
+        opt 日期跨天
+            Panel->>Lunar: format_date_line(today)
+            Lunar-->>Panel: 新日期行
+            Panel->>W32: InvalidateRect(date_rect)
+        end
+    end
+
+    Note over User,Org: ② WM_SETCURSOR 光标契约（RC-1 闭环）
+    User->>W32: 鼠标移入面板
+    W32->>Win: WM_SETCURSOR
+    Win->>W32: load_arrow_cursor() + SetCursor(IDC_ARROW)
+    Win-->>W32: return TRUE(1) 不调用 DefWindowProc
+
+    Note over User,Org: ③ 点击分类标签展开容器（替代打开 Explorer）
+    User->>W32: WM_LBUTTONUP 命中 TAG_IMAGE
+    W32->>Panel: on_lbutton_up(x, y) → _dispatch_action
+    Panel->>Panel: toggle_category("图片")
+    alt 同分类且容器已展开
+        Panel->>View: close()
+        Panel->>Panel: active_tag = ""
+        Panel->>Lay: Layout(dpi, expanded, calendar_open=False, container_open=False)
+        Panel->>Panel: _apply_layout() 夹取工作区 → 240px
+    else 首次展开或切换分类
+        Panel->>Panel: active_tag = "图片"
+        Panel->>Lay: Layout(dpi, expanded, calendar_open=False, container_open=True)
+        Panel->>View: open("图片", layout) 重置 scroll_row=0, hover/selected=None
+        View->>Org: 读取 category_root / "图片"
+        View->>View: scan(directory) os.scandir 一级 + 过滤 + casefold 升序
+        View-->>Panel: list~CategoryItem~
+        Panel->>Panel: _apply_layout() 夹取工作区 → 440px
+    end
+    Panel->>W32: InvalidateRect(全客户区)
+
+    Note over User,Org: ④ WM_PAINT 惰性取图标与绘制
+    W32->>Panel: WM_PAINT(rcPaint)
+    Panel->>Lay: intersects("container", rcPaint)
+    Panel->>View: draw(hdc, layout, gdi)
+    loop 仅可视 4×3 单元格
+        View->>Cache: get(item)
+        alt 缓存命中
+            Cache-->>View: hicon（move_to_end）
+        else 未命中
+            Cache->>W32: SHGetFileInfoW(SHGFI_ICON|SHGFI_LARGEICON)
+            W32-->>Cache: hicon（.lnk 不加 USEFILEATTRIBUTES）
+            alt 提取失败
+                Cache->>W32: 通用文件图标回退
+            end
+            Cache->>Cache: 超 256 则 popitem(last=False) + DestroyIcon
+            Cache-->>View: hicon
+        end
+        View->>GDI: draw_icon(DrawIconEx 24×24) + draw_text_ellipsis(DT_END_ELLIPSIS)
+    end
+    View->>GDI: 绘制标题「图片 · N 项」/「暂无文件」/ 右侧细滚动指示条
+
+    Note over User,Org: ⑤ 悬停、单击选中、双击打开单项
+    User->>W32: WM_MOUSEMOVE
+    W32->>Panel: on_mouse_move(x, y)
+    Panel->>View: set_hover(x, y, layout)
+    alt hover_index 变化
+        Panel->>W32: InvalidateRect(container_rect) 仅容器区
+    end
+    User->>W32: WM_LBUTTONUP（单击）
+    W32->>Panel: on_lbutton_up → View.hit_index → View.set_selected(index)
+    Panel->>W32: InvalidateRect(container_rect)
+    User->>W32: WM_LBUTTONDBLCLK（双击）
+    W32->>Win: on_message → on_lbutton_dblclk(x, y)
+    Win->>Panel: on_lbutton_dblclk(x, y)
+    Panel->>View: hit_index(x, y, layout)
+    alt 命中容器项
+        Panel->>W32: shell_open(item.path) → ShellExecuteW(path, "open")
+        Note right of Panel: 容器保持展开，仅打开该项（.lnk / 文件 / 文件夹按系统默认）
+    end
+
+    Note over User,Org: ⑥ 滚轮滚动（每格 1 行，边界不越界）
+    User->>W32: WM_MOUSEWHEEL(delta)
+    W32->>Win: on_message → ScreenToClient → on_mouse_wheel(delta, x, y)
+    Win->>Panel: on_mouse_wheel(delta, x, y)
+    Panel->>View: on_wheel(delta, layout)
+    View->>View: scroll_row += -sign(delta) * WHEEL_STEP_ROWS，夹取 [0, max_scroll_row]
+    alt 位置变化
+        Panel->>W32: InvalidateRect(container_rect)
+    end
+
+    Note over User,Man: ⑦ 一键桌面整理（手动触发，整理后刷新展开容器）
+    User->>W32: WM_LBUTTONUP 命中 ORGANIZE
+    W32->>Panel: _handle_organize_or_restore(ORGANIZE)
+    Panel->>Org: organize()
+    Org->>Org: ensure_category_dirs()
+    Org->>Man: load()
+    loop 桌面一级每个项目
+        Org->>Cls: is_excluded(path, category_root)
+        Cls-->>Org: True 则跳过
+        Org->>Cls: classify(path, category_root, app_shortcut)
+        Cls-->>Org: CategoryRule
+        Org->>Org: unique_target(category_dir, name) 冲突追加 (1)/(2)
+        Org->>Org: _move_safe(src, dst) os.rename / shutil.move
+    end
+    Org->>W32: notify_directory_changed(desktop)
+    Org->>Man: save(Manifest) 写 .tmp 后 os.replace
+    Org-->>Panel: OrganizeResult(moved, skipped, failed)
+    Panel->>Panel: show_notice("已整理 N 项" / "桌面已整理")
+    opt 容器处于展开态
+        Panel->>View: refresh() → scan 当前分类目录
+        View-->>Panel: 新 items，滚动夹取到新上界
+        Panel->>W32: InvalidateRect(container_rect + action_row_rect + notice_rect)
+    end
+
+    Note over User,Man: ⑧ 一键还原桌面（手动触发，还原后刷新展开容器）
+    User->>W32: WM_LBUTTONUP 命中 RESTORE
+    W32->>Panel: _handle_organize_or_restore(RESTORE)
+    Panel->>Org: restore()
+    Org->>Man: load()
+    loop 每条 MoveRecord
+        Org->>Org: unique_target(desktop, source_name)
+        Org->>Org: _move_safe(category_dir/stored_name, desktop/target)
+    end
+    Org->>W32: notify_directory_changed(desktop)
+    Org->>Man: clear()
+    Org-->>Panel: OrganizeResult
+    Panel->>Panel: show_notice("已还原 N 项")
+    opt 容器处于展开态
+        Panel->>View: refresh() → 空分类显示「暂无文件」
+        Panel->>W32: InvalidateRect(container_rect + action_row_rect + notice_rect)
+    end
+
+    Note over User,Lunar: ⑨ 日历互斥与翻月
+    User->>W32: WM_LBUTTONUP 命中 DATE_ROW
+    W32->>Panel: toggle_calendar()
+    Panel->>View: close() 取消容器与 active_tag
+    Panel->>Lay: Layout(dpi, expanded, calendar_open=True, container_open=False) → 440px
+    Panel->>Panel: _apply_layout() 夹取工作区
+    Panel->>Cal: CalendarView(today.year, today.month)
+    Cal->>Lunar: month_cells(year, month)
+    Lunar-->>Cal: list~CalendarCell~
+    Cal-->>Panel: header_text + weeks()
+    Panel->>W32: InvalidateRect(client)
+    User->>Panel: 点击 CAL_PREV / CAL_NEXT / CAL_TODAY
+    Panel->>Cal: prev_month() / next_month() / today()
+    Cal->>Lunar: month_cells(year, month)
+    Lunar-->>Cal: list~CalendarCell~
+    Panel->>W32: InvalidateRect(calendar_rect)
+
+    Note over User,Org: ⑩ 计算器、单实例唤醒刷新与退出资源释放
+    User->>W32: WM_LBUTTONUP 命中 CALC
+    Panel->>W32: shell_execute("calc.exe", "open")
+    W32->>Panel: activate_msg（单实例唤醒）
+    Panel->>W32: set_window_topmost + show()
+    opt 容器处于展开态
+        Panel->>View: refresh()（低开销、无定时器）
+    end
+    User->>W32: WM_LBUTTONUP 命中 CLOSE → WM_DESTROY
+    W32->>Win: WM_DESTROY
+    Win->>Win: 遍历 _timers 全部 KillTimer（仅 CLOCK_TIMER_ID=1）
+    Win->>Panel: on_destroy()
+    Panel->>View: close()
+    Panel->>Cache: clear() → DestroyIcon 全量释放
+    Panel->>GDI: close() → DeleteObject 全量释放
+    Panel->>Panel: save_position()（不再写 auto_organize）
