@@ -87,10 +87,23 @@ class Organizer:
         return self.categories[-1] if self.categories else config.CATEGORY_FALLBACK_NAME
 
     def ensure_category_dirs(self) -> None:
-        """创建分类总目录及当前各分类子目录（幂等）。"""
+        """创建分类总目录及当前各分类子目录（幂等），并把总目录设为隐藏。"""
         self.category_root.mkdir(parents=True, exist_ok=True)
         for category in self.categories:
             (self.category_root / category).mkdir(parents=True, exist_ok=True)
+        self.hide_category_root()
+
+    def hide_category_root(self) -> None:
+        """给「桌面整理」目录加上隐藏属性：文件仍可正常读写，桌面不再显示它。"""
+        if sys.platform != "win32":
+            return
+        try:
+            from ..win32.api import Win32API
+            from ..win32.types import FILE_ATTRIBUTE_HIDDEN
+
+            Win32API.add_file_attributes(self.category_root, FILE_ATTRIBUTE_HIDDEN)
+        except (ImportError, OSError):
+            pass
 
     def _refresh_desktop(self) -> Path:
         """每次操作动态解析桌面路径，兼容 OneDrive 重定向与配置迁移。"""
@@ -383,6 +396,7 @@ class Organizer:
         desktop_key = self._normalized(desktop)
         target_dir = self.category_root / category
         target_dir.mkdir(parents=True, exist_ok=True)
+        self.hide_category_root()
         manifest = self.manifest_store.load()
         records = list(manifest.items)
         recorded = {item.source_name.casefold() for item in records}

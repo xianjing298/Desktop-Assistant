@@ -1,5 +1,5 @@
 ﻿#define MyAppName "先净桌面助手"
-#define MyAppVersion "1.3.6"
+#define MyAppVersion "1.3.7"
 #define MyAppExeName "pythonw.exe"
 
 [Setup]

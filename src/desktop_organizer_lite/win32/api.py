@@ -208,6 +208,7 @@ CoCreateInstance = _bind(
     T.HRESULT,
 )
 GetFileAttributesW = _bind(_kernel32, "GetFileAttributesW", (ctypes.c_wchar_p,), T.DWORD)
+SetFileAttributesW = _bind(_kernel32, "SetFileAttributesW", (ctypes.c_wchar_p, T.DWORD), T.BOOL)
 CreateMutexW = _bind(
     _kernel32, "CreateMutexW", (ctypes.c_void_p, T.BOOL, ctypes.c_wchar_p), T.HANDLE
 )
@@ -342,6 +343,19 @@ class Win32API:
     def get_file_attributes(path: Path | str) -> int:
         """返回 GetFileAttributesW 结果，失败时返回 INVALID_FILE_ATTRIBUTES。"""
         return int(GetFileAttributesW(str(path)))
+
+    @staticmethod
+    def add_file_attributes(path: Path | str, attributes: int) -> bool:
+        """在现有属性上追加属性位（如隐藏）；已是目标状态时直接返回 True。"""
+        try:
+            current = int(GetFileAttributesW(str(path)))
+            if current == T.INVALID_FILE_ATTRIBUTES:
+                return False
+            if current & int(attributes) == int(attributes):
+                return True
+            return bool(SetFileAttributesW(str(path), current | int(attributes)))
+        except OSError:
+            return False
 
     @staticmethod
     def get_file_icon(path: Path | str, use_file_attributes: bool = False) -> int | None:
@@ -665,6 +679,7 @@ get_desktop_path = Win32API.get_desktop_path
 get_public_desktop_path = Win32API.get_public_desktop_path
 is_user_admin = Win32API.is_user_admin
 get_file_attributes = Win32API.get_file_attributes
+add_file_attributes = Win32API.add_file_attributes
 get_file_icon = Win32API.get_file_icon
 get_file_icon_hd = Win32API.get_file_icon_hd
 get_file_icon_jumbo = Win32API.get_file_icon_jumbo
