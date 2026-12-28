@@ -89,7 +89,7 @@ class TestPanelInteraction(unittest.TestCase):
         """点击分类标签直接打开/切换容器，重复点击保持打开，绝不打开 Explorer。"""
         self.assertEqual(self.panel.active_tag, "")
         self.assertFalse(self.panel.layout.container_open)
-        self.assertEqual(self.panel.layout.window_size(), (260, 240))
+        self.assertEqual(self.panel.layout.window_size(), (260, 210))
         with mock.patch.object(W, "shell_open") as shell_open:
             for target, category in TAG_TO_CATEGORY.items():
                 self._click_target(target)
@@ -141,7 +141,7 @@ class TestPanelInteraction(unittest.TestCase):
         self.assertFalse(self.panel.layout.container_open)
         self.assertEqual(self.panel.active_tag, "")
         self.assertEqual(self.panel.container_view.items, [])
-        self.assertEqual(self.panel.layout.window_size(), (260, 440))
+        self.assertEqual(self.panel.layout.window_size(), (260, 410))
         self.panel.open_category("程序")
         self.assertFalse(self.panel.layout.calendar_open)
         self.assertTrue(self.panel.layout.container_open)
