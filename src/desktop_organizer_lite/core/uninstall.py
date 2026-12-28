@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from .. import config
@@ -127,20 +126,21 @@ def build_launcher_script(uninstaller: Path, delay_ms: int = 1500) -> str:
     )
 
 
+def launcher_script_path() -> Path:
+    """卸载启动脚本落盘位置（放在应用数据目录，不依赖系统临时目录）。"""
+    return Path(config.get_app_data_dir()) / "uninstall_launch.vbs"
+
+
 def launch_uninstaller(uninstaller: Path, delay_ms: int = 1500) -> bool:
     """延迟启动卸载程序；脚本方式失败时回退为直接 ShellExecute。"""
     script = build_launcher_script(uninstaller, delay_ms)
-    temp_path = ""
+    script_path = launcher_script_path()
     try:
-        handle = tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-16", suffix=".vbs",
-            prefix="xj_uninstall_", delete=False,
-        )
-        with handle:
+        script_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(script_path, "w", encoding="utf-16", newline="") as handle:
             handle.write(script)
-        temp_path = handle.name
         subprocess.Popen(
-            ["wscript.exe", "//B", temp_path],
+            ["wscript.exe", "//B", str(script_path)],
             creationflags=DETACHED_FLAGS,
             close_fds=True,
             stdin=subprocess.DEVNULL,
@@ -149,11 +149,10 @@ def launch_uninstaller(uninstaller: Path, delay_ms: int = 1500) -> bool:
         )
         return True
     except (OSError, ValueError):
-        if temp_path:
-            try:
-                os.unlink(temp_path)
-            except OSError:
-                pass
+        try:
+            script_path.unlink()
+        except OSError:
+            pass
     try:
         from ..win32.api import Win32API
 
@@ -164,5 +163,5 @@ def launch_uninstaller(uninstaller: Path, delay_ms: int = 1500) -> bool:
 
 __all__ = [
     "UNINSTALLER_NAMES", "candidate_install_roots", "find_uninstaller",
-    "build_launcher_script", "launch_uninstaller",
+    "build_launcher_script", "launch_uninstaller", "launcher_script_path",
 ]

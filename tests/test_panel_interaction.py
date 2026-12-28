@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -70,7 +71,7 @@ class TestPanelInteraction(unittest.TestCase):
              mock.patch.object(W, "SetWindowPos"), \
              mock.patch.object(W, "InvalidateRect"), \
              mock.patch.object(W, "set_window_topmost") as topmost, \
-             mock.patch.object(W, "set_window_bottom") as bottom, \
+             mock.patch.object(W, "set_window_above_desktop") as bottom, \
              mock.patch.object(W, "SetTimer") as set_timer:
             self.panel.start()
         self.assertEqual(self.panel._timers, {config.CLOCK_TIMER_ID})
@@ -197,18 +198,79 @@ class TestPanelInteraction(unittest.TestCase):
             bottom.assert_not_called()
 
     def test_settle_z_order_sinks_after_idle(self) -> None:
-        """静置超过时限后重新沉到普通窗口之下。"""
+        """静置超过时限后贴回桌面正上方；位置没问题时不重复调用。"""
         panel = self.panel
         panel.hwnd = 1
         panel._z_at_bottom = False
         panel._raise_until = 0.0
-        with mock.patch.object(W, "set_window_bottom") as bottom:
+        with mock.patch.object(W, "set_window_above_desktop") as bottom, \
+             mock.patch.object(W, "window_below_is_desktop", return_value=True):
             panel._settle_z_order()
             bottom.assert_called_once()
             self.assertTrue(panel._z_at_bottom)
-            # 已经在下层时不重复调用。
+            # 位置仍然正确时不重复调用。
             panel._settle_z_order()
             bottom.assert_called_once()
+
+    def test_settle_z_order_repairs_drift(self) -> None:
+        """位置被外壳打乱（下方不再是桌面窗口）时，一秒内自动复位。"""
+        panel = self.panel
+        panel.hwnd = 1
+        panel._z_at_bottom = True
+        with mock.patch.object(W, "set_window_above_desktop") as bottom, \
+             mock.patch.object(W, "window_below_is_desktop", return_value=False):
+            panel._settle_z_order()
+        bottom.assert_called_once()
+        self.assertTrue(panel._z_at_bottom)
+
+    def test_settle_z_order_repaints_on_foreground_change(self) -> None:
+        """前台窗口换了（切回桌面、全屏程序退出）就立刻重画，不用等定时兜底。"""
+        panel = self.panel
+        panel.hwnd = 1
+        panel._z_at_bottom = True
+        panel._last_foreground = 0
+        panel._last_repaint = time.monotonic()
+        with mock.patch.object(W, "window_below_is_desktop", return_value=True), \
+             mock.patch.object(W, "get_foreground_window", return_value=4242), \
+             mock.patch.object(panel, "invalidate") as repaint:
+            panel._settle_z_order()
+            repaint.assert_called_once()
+            self.assertEqual(panel._last_foreground, 4242)
+            repaint.reset_mock()
+            panel._settle_z_order()  # 前台没变，不再重画
+            repaint.assert_not_called()
+
+    def test_settle_z_order_repaints_periodically(self) -> None:
+        """贴底时定期重绘面板，避免被全屏程序覆盖后留下空白画面。"""
+        panel = self.panel
+        panel.hwnd = 1
+        panel._z_at_bottom = True
+        panel._last_repaint = 1000.0
+        panel._last_foreground = 77
+        with mock.patch.object(W, "window_below_is_desktop", return_value=True), \
+             mock.patch.object(W, "get_foreground_window", return_value=77), \
+             mock.patch.object(panel, "invalidate") as repaint, \
+             mock.patch("time.monotonic",
+                        return_value=1000.0 + config.ZORDER_REPAINT_SECONDS + 0.1):
+            panel._settle_z_order()
+            repaint.assert_called_once()
+            repaint.reset_mock()
+        with mock.patch.object(W, "window_below_is_desktop", return_value=True), \
+             mock.patch.object(W, "get_foreground_window", return_value=77), \
+             mock.patch.object(panel, "invalidate") as repaint, \
+             mock.patch("time.monotonic", return_value=1001.0):
+            panel._settle_z_order()
+            repaint.assert_not_called()
+
+    def test_settle_z_order_skipped_when_pinned_topmost(self) -> None:
+        """开启「始终置顶」时不参与沉底与复位。"""
+        panel = self.panel
+        panel.hwnd = 1
+        panel.always_on_top = True
+        panel._z_at_bottom = False
+        with mock.patch.object(W, "set_window_above_desktop") as bottom:
+            panel._settle_z_order()
+        bottom.assert_not_called()
 
     def test_hover_extends_raise_window(self) -> None:
         """鼠标在面板上移动会延长浮起时限。"""

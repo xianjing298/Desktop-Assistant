@@ -137,6 +137,10 @@ class FloatingPanel(Win32Window):
         # Z 序策略：默认沉在所有普通窗口之下，点击面板后临时浮到最上层。
         self._raise_until: float = 0.0
         self._z_at_bottom: bool = False
+        # 分层窗口的位图画布可能因为被全屏程序覆盖而失效，定时兜底重绘一次。
+        self._last_repaint: float = 0.0
+        # 记住上一次的前台窗口，切换前台时重画一次画面。
+        self._last_foreground: int = 0
 
     @staticmethod
     def _query_dpi() -> int:
@@ -181,7 +185,7 @@ class FloatingPanel(Win32Window):
         if self.always_on_top:
             W.set_window_topmost(self.hwnd, True)
         else:
-            W.set_window_bottom(self.hwnd)
+            W.set_window_above_desktop(self.hwnd)
             self._z_at_bottom = True
         self.container_view.language = self.lang
         self.set_timer(config.CLOCK_TIMER_ID, config.CLOCK_TIMER_MS)
@@ -1203,7 +1207,12 @@ class FloatingPanel(Win32Window):
         if answer != T.IDYES:
             return
         self.save_position()
-        if not launch_uninstaller(uninstaller):
+        try:
+            launched = launch_uninstaller(uninstaller)
+        except Exception as exc:  # noqa: BLE001 - 任何异常都要提示用户
+            Organizer._log_event(f"UI FAIL UNINSTALL: {exc!r}")
+            launched = False
+        if not launched:
             self.show_notice(self.tr("uninstall_launch_failed"))
             return
         self.destroy()
@@ -1360,14 +1369,36 @@ class FloatingPanel(Win32Window):
             self._raise_until = time.monotonic() + config.ZORDER_FLOAT_SECONDS
 
     def _settle_z_order(self) -> None:
-        """静置超过时限后把面板沉回普通窗口之下，避免遮挡其他软件。"""
-        if not self.hwnd or self.always_on_top or self._z_at_bottom:
+        """静置超过时限后把面板沉回普通窗口之下，避免遮挡其他软件。
+
+        面板的正确位置是「桌面窗口正上方」：全屏程序退出、桌面重排之后，这个位置
+        可能被外壳打乱（表现为面板突然消失、过几秒才自己冒出来），因此每次定时器
+        都顺手校一次，一秒内回到该在的地方。
+        """
+        if not self.hwnd:
+            return
+        foreground = W.get_foreground_window()
+        if foreground != self._last_foreground:
+            # 前台变了（例如 Win+D 回到桌面、全屏程序退出），分层窗口的旧画面
+            # 可能已经被系统丢掉，立刻重画一次，否则会空白几秒才自己出来。
+            self._last_foreground = foreground
+            self.invalidate()
+        if self.always_on_top:
             return
         if self.resizing or self.dragging:
             return
+        if self._z_at_bottom:
+            if not W.window_below_is_desktop(self.hwnd):
+                W.set_window_above_desktop(self.hwnd)
+                self.invalidate()
+            # 被全屏程序覆盖过之后，分层窗口的旧画面可能已经是空白，定期重画一次。
+            if time.monotonic() - self._last_repaint >= config.ZORDER_REPAINT_SECONDS:
+                self._last_repaint = time.monotonic()
+                self.invalidate()
+            return
         if time.monotonic() < self._raise_until:
             return
-        W.set_window_bottom(self.hwnd)
+        W.set_window_above_desktop(self.hwnd)
         self._z_at_bottom = True
 
     def _pointer_on_grip(self) -> bool:

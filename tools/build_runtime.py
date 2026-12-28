@@ -48,7 +48,7 @@ LIB_FILES = (
     "_colorize.py", "_opcode_metadata.py", "_pyio.py", "_py_abc.py",
     "ast.py", "calendar.py", "copy.py", "dataclasses.py", "dis.py",
     "inspect.py", "opcode.py", "posixpath.py", "struct.py", "tokenize.py",
-    "typing.py", "uuid.py",
+    "typing.py", "uuid.py", "string.py",
 )
 
 LIB_PACKAGES = (
