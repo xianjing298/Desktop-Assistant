@@ -90,11 +90,11 @@ class TestPanelResize(PanelFixture):
         """展开分类后右下角拖动同时改变宽度与内容区高度。"""
         self.click(HitTarget.TAG_IMAGE)
         self.assertTrue(self.panel.layout.container_open)
-        self.assertEqual(self.panel.layout.window_size(), (260, 440))
+        self.assertEqual(self.panel.layout.window_size(), (260, 410))
         self.drag_grip(100, 100)
         self.assertEqual(self.panel.settings.panel_width, 360)
         self.assertEqual(self.panel.settings.bottom_height, 300)
-        self.assertEqual(self.panel.layout.window_size(), (360, 540))
+        self.assertEqual(self.panel.layout.window_size(), (360, 510))
         self.assertTrue(self.panel.layout.container_open)
         # 网格随宽度重算，命中盒仍落在容器内
         self.assertGreaterEqual(self.panel.layout.container_cols, 5)
@@ -106,7 +106,7 @@ class TestPanelResize(PanelFixture):
         self.drag_grip(80, 0)
         self.assertEqual(self.panel.settings.panel_width, 340)
         self.assertEqual(self.panel.settings.bottom_height, config.BOTTOM_HEIGHT_DEFAULT)
-        self.assertEqual(self.panel.layout.window_size(), (340, 240))
+        self.assertEqual(self.panel.layout.window_size(), (340, 210))
 
     def test_vertical_drag_opens_last_category(self) -> None:
         """内容区未展开时向下拉会自动展开最近使用的分类。"""
@@ -187,12 +187,12 @@ class TestIconSizeSetting(PanelFixture):
         self.panel.settings.panel_width = 420
         self.panel.settings.bottom_height = 320
         self.panel._apply_layout(False, False, True)
-        self.assertEqual(self.panel.layout.window_size(), (420, 612))
+        self.assertEqual(self.panel.layout.window_size(), (420, 582))
         self.click(HitTarget.RESET_SIZE)
         self.assertEqual(self.panel.settings.panel_width, config.PANEL_WIDTH_DEFAULT)
         self.assertEqual(self.panel.settings.bottom_height, config.BOTTOM_HEIGHT_DEFAULT)
         # 设置面板打开时内容区至少 372，因此窗口高度为 240 + 372
-        self.assertEqual(self.panel.layout.window_size(), (260, 612))
+        self.assertEqual(self.panel.layout.window_size(), (260, 582))
         self.assertEqual(self.saved_settings()["panel_width"], config.PANEL_WIDTH_DEFAULT)
 
 

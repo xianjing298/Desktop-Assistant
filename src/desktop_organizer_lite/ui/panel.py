@@ -250,17 +250,33 @@ class FloatingPanel(Win32Window):
             cy = close.y + close.h // 2
             G.draw_line(hdc, cx - s(5), cy - s(5), cx + s(5), cy + s(5), theme.TEXT_SUB, self.gdi)
             G.draw_line(hdc, cx - s(5), cy + s(5), cx + s(5), cy - s(5), theme.TEXT_SUB, self.gdi)
+            self._draw_settings_glyph(hdc)
         else:
             expand = self.layout.collapse_rect
             cx = expand.x + expand.w // 2
             cy = expand.y + expand.h // 2
             G.draw_line(hdc, cx - s(5), cy - s(3), cx + s(5), cy - s(3), theme.TEXT_SUB, self.gdi)
             G.draw_line(hdc, cx - s(5), cy + s(3), cx + s(5), cy + s(3), theme.TEXT_SUB, self.gdi)
+            self._draw_settings_glyph(hdc)
             close = self.layout.close_rect
             cx = close.x + close.w // 2
             cy = close.y + close.h // 2
             G.draw_line(hdc, cx - s(5), cy - s(5), cx + s(5), cy + s(5), theme.TEXT_SUB, self.gdi)
             G.draw_line(hdc, cx - s(5), cy + s(5), cx + s(5), cy - s(5), theme.TEXT_SUB, self.gdi)
+
+    def _draw_settings_glyph(self, hdc: int) -> None:
+        """在标题栏画设置入口「≡」；设置打开时底色高亮。"""
+        s = self.layout.scale
+        rect = self.layout.settings_button_rect
+        if rect.w <= 0 or rect.h <= 0:
+            return
+        if self.layout.settings_open:
+            G.round_rect(hdc, rect.as_tuple(), theme.ACCENT_BG, theme.CORNER_RADIUS_PX, self.gdi)
+        color = theme.ACCENT if self.layout.settings_open else theme.TEXT_SUB
+        cx = rect.x + rect.w // 2
+        cy = rect.y + rect.h // 2
+        for offset in (-s(4), 0, s(4)):
+            G.draw_line(hdc, cx - s(5), cy + offset, cx + s(5), cy + offset, color, self.gdi)
 
     def draw_time(self, hdc: int, clip: tuple[int, int, int, int]) -> None:
         """绘制大号等宽时间与右侧圆形日晷（每秒仅此区域重绘）。"""
@@ -340,7 +356,7 @@ class FloatingPanel(Win32Window):
             )
 
     def draw_actions(self, hdc: int, clip: tuple[int, int, int, int]) -> None:
-        """绘制整理/还原、计算器与设置三个按钮。"""
+        """绘制窗口最下的一行按钮：整理桌面（或还原）与计算器。"""
         s = self.layout.scale
         primary = self.layout.organize_rect
         G.round_rect(hdc, primary.as_tuple(), theme.CARD_COLOR, theme.CORNER_RADIUS_PX, self.gdi)
@@ -358,17 +374,7 @@ class FloatingPanel(Win32Window):
             hdc, calc.as_tuple(), self.tr("calculator"), theme.TEXT_MAIN, self.gdi, 11,
         )
 
-        gear = self.layout.settings_button_rect
-        gear_active = self.layout.settings_open
-        G.round_rect(
-            hdc, gear.as_tuple(),
-            theme.ACCENT_BG if gear_active else theme.CARD_COLOR,
-            theme.CORNER_RADIUS_PX, self.gdi,
-        )
-        G.draw_text_ellipsis(
-            hdc, gear.as_tuple(), self.tr("settings"),
-            theme.ACCENT if gear_active else theme.TEXT_MAIN, self.gdi, 11, gear_active,
-        )
+
 
     def draw_calendar(self, hdc: int, clip: tuple[int, int, int, int]) -> None:
         """绘制月历浮层：翻月/今天、星期表头与公历农历双行格。"""

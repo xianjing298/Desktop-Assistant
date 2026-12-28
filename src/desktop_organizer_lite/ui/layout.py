@@ -122,6 +122,8 @@ CONTAINER_CELL_H = config.ICON_SIZE_DEFAULT + CONTAINER_CELL_PAD_H
 CONTAINER_ICON_PX = config.ICON_SIZE_DEFAULT
 WHEEL_DELTA = 120
 WHEEL_STEP_ROWS = 1  # 每格滚轮滚动 1 行，保持行对齐
+# 窗口最下方的固定块：提示行 22 + 间距 4 + 动作行 26 + 底部留白 6。
+BOTTOM_BLOCK_H = 58
 
 
 @dataclass(frozen=True)
@@ -259,6 +261,8 @@ class Layout:
             height = self.scale(self.expanded_height)
             if self.has_bottom_panel():
                 height += self.scale(self.bottom_px)
+            # 动作行挪到窗口最底部，单独占一块固定高度。
+            height += self.scale(BOTTOM_BLOCK_H)
         return (width, height)
 
     def _update_container_metrics(self) -> None:
@@ -280,9 +284,11 @@ class Layout:
         count = max(1, len(self.categories))
         self.tag_rows = (count + per_row - 1) // per_row
         self.tag_block_height = self.tag_rows * 28 + (self.tag_rows - 1) * 2
-        self.action_top = 116 + self.tag_block_height + 4
-        self.notice_top = self.action_top + 32
-        self.expanded_height = self.notice_top + 60
+        # 顶部区只到标签行：下方内容区紧贴标签，视觉上更连贯。
+        self.expanded_height = 116 + self.tag_block_height + 8
+        # 动作行位置在 rebuild 里按窗口高度重算（固定在窗口最下）。
+        self.action_top = self.expanded_height
+        self.notice_top = self.action_top
 
     def rebuild(self) -> None:
         """根据当前状态重建所有矩形与命中盒（按钮优先，拖拽区兜底）。"""
@@ -313,9 +319,12 @@ class Layout:
             self.setting_chip_rects = []
             self.collapse_rect = Rect(width - s(56), s(8), s(24), s(24))
             self.close_rect = Rect(width - s(28), s(8), s(24), s(24))
+            # 设置入口挪到标题栏，与折叠/关闭排在一起（图标为「≡」）。
+            self.settings_button_rect = Rect(width - s(84), s(8), s(24), s(24))
             self.hit_boxes.extend([
                 (self.collapse_rect, HitTarget.EXPAND),
                 (self.close_rect, HitTarget.CLOSE),
+                (self.settings_button_rect, HitTarget.SETTINGS),
                 (self.time_rect, HitTarget.TITLE_BAR),
             ])
             return
@@ -323,13 +332,19 @@ class Layout:
         self.title_rect = Rect(0, 0, width, s(32))
         self.collapse_rect = Rect(width - s(56), s(4), s(24), s(24))
         self.close_rect = Rect(width - s(28), s(4), s(24), s(24))
+        # 设置入口挪到标题栏，与折叠/关闭排在一起（图标为「≡」）。
+        self.settings_button_rect = Rect(width - s(84), s(4), s(24), s(24))
         self.time_rect = Rect(0, s(32), width, s(54))
         self.date_rect = Rect(s(8), s(88), width - s(16), s(22))
         self.tag_row_rect = Rect(
             s(8), s(116), width - s(16), s(self.tag_block_height)
         )
-        self.action_row_rect = Rect(s(8), s(self.action_top), width - s(16), s(26))
-        self.notice_rect = Rect(s(8), s(self.notice_top), width - s(16), s(22))
+        # 动作行固定在窗口最底部：提示行在其上方。
+        action_y = height - s(6) - s(26)
+        self.action_row_rect = Rect(s(8), action_y, width - s(16), s(26))
+        self.notice_rect = Rect(s(8), action_y - s(26), width - s(16), s(22))
+        self.action_top = action_y
+        self.notice_top = self.notice_rect.y
 
         # 标签按每行 6 个排布，行内等分宽度；分类变多时自动换行。
         per_row = max(1, int(config.CATEGORY_TAGS_PER_ROW))
@@ -345,16 +360,11 @@ class Layout:
                 self.tag_rects.append(Rect(self.tag_row_rect.x + index * (tag_width + gap), y, tag_width, s(28)))
         row = self.action_row_rect
         gap = s(6)
-        # 按钮宽度按最长外语标签留量（Calculator/Calculatrice、Settings/Paramètres）。
-        settings_w = s(60)
-        calc_w = s(75)
-        organize_w = max(s(70), row.w - gap * 2 - calc_w - settings_w)
+        # 底部只剩两个按钮：整理桌面 + 计算器，左右等分。
+        organize_w = max(s(70), (row.w - gap) // 2)
+        calc_w = max(s(60), row.w - gap - organize_w)
         self.organize_rect = Rect(row.x, row.y, organize_w, s(26))
         self.calc_rect = Rect(row.x + organize_w + gap, row.y, calc_w, s(26))
-        self.settings_button_rect = Rect(
-            row.x + organize_w + gap * 2 + calc_w, row.y,
-            max(s(36), row.w - organize_w - gap * 2 - calc_w), s(26),
-        )
 
         self.hit_boxes.extend([
             (self.collapse_rect, HitTarget.COLLAPSE),

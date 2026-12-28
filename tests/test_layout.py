@@ -20,23 +20,23 @@ class TestLayout(unittest.TestCase):
     """Layout 几何与命中测试。"""
 
     def test_window_sizes(self) -> None:
-        """展开 260×240、折叠 260×40、日历/容器各 +200，按 DPI 缩放。"""
-        self.assertEqual(Layout(96, True, False).window_size(), (260, 240))
+        """展开 260×210（容器紧贴标签、动作行在最底），折叠 260×40，按 DPI 缩放。"""
+        self.assertEqual(Layout(96, True, False).window_size(), (260, 210))
         self.assertEqual(Layout(96, False, False).window_size(), (260, 40))
-        self.assertEqual(Layout(96, True, True).window_size(), (260, 440))
-        self.assertEqual(Layout(96, True, False, True).window_size(), (260, 440))
-        self.assertEqual(Layout(192, True, False).window_size(), (520, 480))
+        self.assertEqual(Layout(96, True, True).window_size(), (260, 410))
+        self.assertEqual(Layout(96, True, False, True).window_size(), (260, 410))
+        self.assertEqual(Layout(192, True, False).window_size(), (520, 420))
         self.assertEqual(Layout(192, False, False).window_size(), (520, 80))
-        self.assertEqual(Layout(192, True, True).window_size(), (520, 880))
-        self.assertEqual(Layout(192, True, False, True).window_size(), (520, 880))
-        self.assertEqual(Layout(144, True, False, True).window_size(), (390, 660))
+        self.assertEqual(Layout(192, True, True).window_size(), (520, 820))
+        self.assertEqual(Layout(192, True, False, True).window_size(), (520, 820))
+        self.assertEqual(Layout(144, True, False, True).window_size(), (390, 615))
 
     def test_mutual_exclusion(self) -> None:
         """日历与分类容器不可同时为真，折叠态二者均不可用。"""
         both = Layout(96, True, True, True)
         self.assertFalse(both.calendar_open)
         self.assertFalse(both.container_open)
-        self.assertEqual(both.window_size(), (260, 240))
+        self.assertEqual(both.window_size(), (260, 210))
         collapsed = Layout(96, False, True, True)
         self.assertFalse(collapsed.calendar_open)
         self.assertFalse(collapsed.container_open)
@@ -45,16 +45,29 @@ class TestLayout(unittest.TestCase):
         self.assertTrue(container.container_open)
 
     def test_action_row_buttons(self) -> None:
-        """功能行 26px：整理/还原（自适应）+ 计算器 + 设置，无自动整理目标。"""
+        """动作行在最底部（整理/还原 + 计算器），设置在标题栏（≡）。"""
         layout = Layout(96, True, False)
+        width, height = layout.window_size()
         self.assertEqual(layout.action_row_rect.h, 26)
-        for rect in (layout.organize_rect, layout.calc_rect, layout.settings_button_rect):
+        for rect in (layout.organize_rect, layout.calc_rect):
             self.assertEqual(rect.h, 26)
-        self.assertGreater(layout.organize_rect.w, layout.calc_rect.w)
-        self.assertGreaterEqual(layout.settings_button_rect.w, 36)
-        right_edge = layout.settings_button_rect.x + layout.settings_button_rect.w
-        self.assertEqual(right_edge, layout.action_row_rect.x + layout.action_row_rect.w)
-        self.assertEqual(layout.notice_rect.y, 180)
+        # 动作行贴着窗口底部，提示行在其上方。
+        self.assertEqual(layout.action_row_rect.y + layout.action_row_rect.h, height - 6)
+        self.assertLess(layout.notice_rect.y, layout.action_row_rect.y)
+        # 设置入口在标题栏，与折叠/关闭同一行，宽度 24。
+        self.assertEqual(layout.settings_button_rect.h, 24)
+        self.assertEqual(layout.settings_button_rect.w, 24)
+        self.assertEqual(
+            layout.settings_button_rect.y + layout.settings_button_rect.h,
+            layout.collapse_rect.y + layout.collapse_rect.h,
+        )
+        self.assertEqual(
+            layout.settings_button_rect.x, layout.collapse_rect.x - layout.scale(28)
+        )
+        # 内容区紧贴标签行：容器顶部只比标签底部低 8px。
+        container = Layout(96, True, False, True)
+        tag_bottom = container.tag_row_rect.y + container.tag_row_rect.h
+        self.assertEqual(container.container_rect.y - tag_bottom, 8)
         self.assertFalse(hasattr(layout, "auto_rect"))
         self.assertNotIn(HitTarget.ORGANIZE + 2, list(HitTarget))
         for rect, target in layout.hit_boxes:
@@ -106,7 +119,7 @@ class TestLayout(unittest.TestCase):
         self.assertLess(small.container_cell_w, large.container_cell_w)
         self.assertGreaterEqual(small.container_cols * small.container_rows,
                                large.container_cols * large.container_rows)
-        self.assertEqual(small.container_rect.y, 240)
+        self.assertEqual(small.container_rect.y, 152)
 
     def test_settings_panel(self) -> None:
         """设置面板：四档图标按钮、恢复尺寸与卸载入口命中准确。"""
@@ -115,7 +128,7 @@ class TestLayout(unittest.TestCase):
         self.assertFalse(layout.calendar_open)
         self.assertFalse(layout.container_open)
         # 设置面板内容变多（语言、还原、公共桌面、开机启动），打开时内容区至少 372
-        self.assertEqual(layout.window_size(), (260, 612))
+        self.assertEqual(layout.window_size(), (260, 582))
         self.assertEqual(len(layout.setting_chip_rects), 4)
         for rect, target in zip(layout.setting_chip_rects, ICON_SIZE_TARGETS):
             self.assertEqual(layout.hit_test(rect.x + rect.w // 2, rect.y + rect.h // 2), target)
@@ -135,7 +148,7 @@ class TestLayout(unittest.TestCase):
         # 三个下方面板互斥
         triple = Layout(96, True, True, True, True)
         self.assertFalse(triple.calendar_open or triple.container_open or triple.settings_open)
-        self.assertEqual(triple.window_size(), (260, 240))
+        self.assertEqual(triple.window_size(), (260, 210))
 
     def test_expanded_hit_targets(self) -> None:
         """展开态各按钮命中准确，按钮优先于拖拽区。"""

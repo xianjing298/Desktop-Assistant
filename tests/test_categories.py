@@ -88,14 +88,14 @@ class CategoryLayoutTests(unittest.TestCase):
         layout = Layout(96, True)
         self.assertEqual(len(layout.tag_rects), 6)
         self.assertEqual(layout.tag_rows, 1)
-        self.assertEqual(layout.window_size(), (260, 240))
+        self.assertEqual(layout.window_size(), (260, 210))
 
     def test_two_rows_grow_window(self) -> None:
         layout = Layout(96, True, container_open=True, categories=list("abcdefgh"))
         self.assertEqual(layout.tag_rows, 2)
         self.assertEqual(len(layout.tag_rects), 8)
-        self.assertEqual(layout.window_size(), (260, 470))
-        self.assertEqual(layout.container_rect.y, 270)
+        self.assertEqual(layout.window_size(), (260, 440))
+        self.assertEqual(layout.container_rect.y, 182)
         # 第二行标签必须在第一行下方且不重叠
         self.assertGreater(layout.tag_rects[6].y, layout.tag_rects[0].y)
         self.assertGreater(layout.action_row_rect.y, layout.tag_rects[6].y)
@@ -221,7 +221,7 @@ class PanelCategoryTests(unittest.TestCase):
     def test_apply_categories_rebuilds_tags(self) -> None:
         self.panel.apply_categories(["工作", "娱乐", "其它"])
         self.assertEqual(len(self.panel.layout.tag_rects), 3)
-        self.assertEqual(self.panel.layout.window_size(), (260, 240))
+        self.assertEqual(self.panel.layout.window_size(), (260, 210))
         self.assertEqual(self.panel.settings.categories, ["工作", "娱乐", "其它"])
         self.assertEqual(self.organizer.categories, ["工作", "娱乐", "其它"])
         self.assertTrue((self.cat_root / "工作").is_dir())
