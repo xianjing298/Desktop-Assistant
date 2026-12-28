@@ -6,10 +6,12 @@ from __future__ import annotations
 import datetime
 import math
 import time
+import threading
 import traceback
 
 from .. import config
 from ..core import i18n, startup
+from ..core import update as updater
 from ..core.lunar import LunarCalendar
 from ..core.organizer import OrganizeResult, Organizer
 from ..core.settings import Settings, SettingsStore
@@ -147,6 +149,13 @@ class FloatingPanel(Win32Window):
         self._last_repaint: float = 0.0
         # 记住上一次的前台窗口，切换前台时重画一次画面。
         self._last_foreground: int = 0
+        # 检查更新：只有用户点按钮才联网，后台线程把结果投递回主线程。
+        # 状态机 "" 空闲 → "checking" 查询中 → "downloading" 下载中 → "installing"。
+        self.update_state: str = ""
+        self.update_info: dict = {}
+        self._update_percent_value: int = 0
+        self._update_events: list = []
+        self.update_msg: int = T.WM_APP + 12
 
     def _install_key_hook(self) -> None:
         """安装全局键盘钩子（Delete 键删除容器内选中项）。"""
@@ -555,6 +564,27 @@ class FloatingPanel(Win32Window):
             hdc, self.layout.settings_hint_rect.as_tuple(),
             self.tr("uninstall_hint"), theme.EMPTY_HINT_COLOR, self.gdi, 9,
         )
+        # 检查更新：点一下才去 GitHub 查最新版（程序不自动查询）。
+        upd = self.layout.update_rect
+        busy = bool(self.update_state)
+        if self.update_state == "checking":
+            label = self.tr("update_checking")
+        elif self.update_state == "downloading":
+            label = self.tr("update_downloading").format(
+                pct=self._update_percent_value,
+            )
+        elif self.update_state == "installing":
+            label = self.tr("update_installing")
+        else:
+            label = self.tr("update_check")
+        G.round_rect(
+            hdc, upd.as_tuple(),
+            theme.ACCENT_BG if busy else theme.CARD_COLOR, 4, self.gdi,
+        )
+        G.draw_text_ellipsis(
+            hdc, upd.as_tuple(), label,
+            theme.ACCENT if busy else theme.TEXT_MAIN, self.gdi, 11, busy,
+        )
 
     def _draw_checkbox_row(self, hdc: int, rect, label: str, checked: bool) -> None:
         """绘制一行「方框 + 文字 + 已开/已关」的勾选项。"""
@@ -633,6 +663,8 @@ class FloatingPanel(Win32Window):
         if self.notice_text and time.monotonic() >= self.notice_until:
             self.notice_text = ""
             self.invalidate(self.layout.notice_rect.as_tuple())
+        if self.update_state == "downloading" and self.layout.settings_open:
+            self.invalidate(self.layout.update_rect.as_tuple())
         self._settle_z_order()
 
     def on_lbutton_down(self, x: int, y: int) -> None:
@@ -837,6 +869,8 @@ class FloatingPanel(Win32Window):
                 self.toggle_public_desktop()
             elif target == HitTarget.UNINSTALL:
                 self.request_uninstall()
+            elif target == HitTarget.UPDATE:
+                self.request_update_check()
             elif target == HitTarget.CAL_PREV:
                 self.calendar.prev_month()
                 self.view_year, self.view_month = self.calendar.year, self.calendar.month
@@ -855,6 +889,120 @@ class FloatingPanel(Win32Window):
         except Exception:  # noqa: BLE001 - 任何异常都不得终止消息循环
             self._log_exception(target)
             self.show_notice(self.tr("op_failed_log"))
+
+    # ---------------- 检查更新（手动触发） ----------------
+
+    def request_update_check(self) -> None:
+        """点击「检查更新」：后台查 GitHub 最新 Release，只有此刻才联网。"""
+        if self.update_state:
+            return
+        self.update_state = "checking"
+        self.update_info = {}
+        self._update_percent_value = 0
+        self.invalidate(self.layout.update_rect.as_tuple())
+        threading.Thread(
+            target=self._check_update_worker, name="update-check", daemon=True,
+        ).start()
+
+    def _check_update_worker(self) -> None:
+        """后台线程：只做网络与解析，界面动作全部投递回主线程。"""
+        try:
+            info = updater.check_for_update(config.APP_VERSION)
+        except Exception:  # noqa: BLE001 - 任何网络异常都转成界面提示
+            Organizer._log_event("UI FAIL update-check: " + traceback.format_exc())
+            self._post_update_event("check_failed", None)
+            return
+        self._post_update_event("available" if info else "latest", info)
+
+    def _post_update_event(self, kind: str, payload: object) -> None:
+        """线程安全的投递：入队 + 一条自定义消息唤醒主线程。"""
+        self._update_events.append((kind, payload))
+        if self.hwnd:
+            W.PostMessageW(T.HWND(self.hwnd), T.UINT(self.update_msg), 0, 0)
+
+    def _on_update_message(self) -> None:
+        """主线程消费后台结果（线程里不碰窗口和 GDI）。"""
+        while self._update_events:
+            kind, payload = self._update_events.pop(0)
+            if kind == "check_failed":
+                self._finish_update(self.tr("update_failed"))
+            elif kind == "latest":
+                self._finish_update(
+                    self.tr("update_latest").format(v=config.APP_VERSION)
+                )
+            elif kind == "available":
+                self.update_info = dict(payload or {})
+                self._start_update_download()
+            elif kind == "download_failed":
+                self._finish_update(self.tr("update_download_failed"))
+            elif kind == "downloaded":
+                self._install_downloaded(str(payload or ""))
+
+    def _finish_update(self, notice: str) -> None:
+        """结束流程：复位按钮并给一条提示。"""
+        self.update_state = ""
+        self._update_percent_value = 0
+        if notice:
+            try:
+                self.show_notice(notice)
+            except Exception:  # noqa: BLE001 - 提示失败不影响主流程
+                pass
+        self.invalidate(self.layout.update_rect.as_tuple())
+
+    def _start_update_download(self) -> None:
+        """有新版本：开始下载安装包。"""
+        info = self.update_info
+        if not info.get("url") or not info.get("name"):
+            self._finish_update(self.tr("update_no_asset"))
+            return
+        self.update_state = "downloading"
+        self._update_percent_value = 0
+        self.show_notice(
+            self.tr("update_available").format(v=info.get("version", ""))
+        )
+        self.invalidate(self.layout.update_rect.as_tuple())
+        threading.Thread(
+            target=self._download_update_worker, name="update-download", daemon=True,
+        ).start()
+
+    def _download_update_worker(self) -> None:
+        info = self.update_info
+        try:
+            path = updater.download_installer(
+                str(info.get("url", "")),
+                str(info.get("name", "")),
+                self._on_download_progress,
+            )
+        except Exception:  # noqa: BLE001 - 网络/磁盘异常都收敛成提示
+            Organizer._log_event("UI FAIL update-download: " + traceback.format_exc())
+            self._post_update_event("download_failed", None)
+            return
+        self._post_update_event("downloaded", str(path))
+
+    def _on_download_progress(self, done: int) -> None:
+        """下载线程回调：只更新百分比数字，重绘交给计时器。"""
+        size = int(self.update_info.get("size") or 0)
+        percent = 100 if size <= 0 else int(int(done) * 100 / size)
+        self._update_percent_value = max(0, min(100, percent))
+
+    def _install_downloaded(self, setup_path: str) -> None:
+        """安装包就绪：写升级脚本、拉起 wscript，然后本进程退出。"""
+        if not setup_path:
+            self._finish_update(self.tr("update_download_failed"))
+            return
+        root = updater.install_root()
+        if root is None:
+            # 免安装（U 盘）运行时没有卸载器，只能提示去发布页手动下载。
+            self._finish_update(self.tr("update_portable"))
+            return
+        self.update_state = "installing"
+        self.invalidate(self.layout.update_rect.as_tuple())
+        if not updater.launch_updater(setup_path, root):
+            self._finish_update(self.tr("update_download_failed"))
+            return
+        self.show_notice(self.tr("update_installing"))
+        # 升级脚本先等本进程退出再静默安装，所以这里主动收尾。
+        self.destroy()
 
     def _log_exception(self, target: HitTarget) -> None:
         """把界面动作的异常堆栈写进 app.log，提示语才有据可查。"""
@@ -1558,6 +1706,9 @@ class FloatingPanel(Win32Window):
         if self.delete_msg and msg == self.delete_msg:
             # 全局钩子转发来的 Delete 键：在这里做真正的删除动作。
             self.delete_selected_item()
+            return 0
+        if self.update_msg and msg == self.update_msg:
+            self._on_update_message()
             return 0
         if self.activate_msg and msg == self.activate_msg:
             if self.always_on_top:

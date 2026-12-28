@@ -12,9 +12,11 @@ import os
 from pathlib import Path
 
 APP_NAME = "先净桌面助手"
-APP_VERSION = "1.5.6"
+APP_VERSION = "1.5.7"
 CATEGORY_ROOT_NAME = "桌面整理"
 APP_SHORTCUT_NAME = "先净桌面助手.lnk"
+# 安装后的启动器文件名（升级脚本用它 taskkill / 重启）
+LAUNCHER_NAME = "XianJingDesk.exe"
 LOCAL_APPDATA_DIR_NAME = "DesktopOrganizerLite"
 INSTALL_DIR_NAME = "XianJingDesktopAssistant"
 
@@ -191,6 +193,7 @@ def get_log_path() -> Path:
 
 __all__ = [
     "APP_NAME", "APP_VERSION", "CATEGORY_ROOT_NAME", "APP_SHORTCUT_NAME",
+    "LAUNCHER_NAME",
     "LOCAL_APPDATA_DIR_NAME", "INSTALL_DIR_NAME", "CATEGORIES", "PROGRAM_EXTS",
     "IMAGE_EXTS", "DOCUMENT_EXTS", "ARCHIVE_EXTS", "EXT_TO_CATEGORY",
     "CLOCK_TIMER_MS", "CLOCK_TIMER_ID", "MIN_LUNAR_DATE", "MAX_LUNAR_DATE",

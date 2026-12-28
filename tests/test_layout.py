@@ -127,8 +127,8 @@ class TestLayout(unittest.TestCase):
         self.assertTrue(layout.settings_open)
         self.assertFalse(layout.calendar_open)
         self.assertFalse(layout.container_open)
-        # 设置面板内容变多（语言、还原、公共桌面、开机启动），打开时内容区至少 372
-        self.assertEqual(layout.window_size(), (260, 582))
+        # 设置面板内容变多（语言、还原、公共桌面、开机启动），打开时内容区至少 404
+        self.assertEqual(layout.window_size(), (260, 614))
         self.assertEqual(len(layout.setting_chip_rects), 4)
         for rect, target in zip(layout.setting_chip_rects, ICON_SIZE_TARGETS):
             self.assertEqual(layout.hit_test(rect.x + rect.w // 2, rect.y + rect.h // 2), target)

@@ -255,6 +255,56 @@ STRINGS: dict[str, dict[str, str]] = {
         "fr": "Échec de la suppression — fichier peut-être utilisé ; voir le journal",
         "ja": "削除できませんでした（使用中の可能性）。ログを確認してください",
     },
+    "update_check": {
+        "zh": "检查更新", "en": "Check for updates",
+        "fr": "Vérifier les mises à jour", "ja": "更新を確認",
+    },
+    "update_checking": {
+        "zh": "正在检查更新…", "en": "Checking for updates…",
+        "fr": "Recherche de mises à jour…", "ja": "更新を確認しています…",
+    },
+    "update_latest": {
+        "zh": "已是最新版本 v{v}", "en": "You're up to date (v{v})",
+        "fr": "Vous avez la dernière version (v{v})", "ja": "最新バージョンです（v{v}）",
+    },
+    "update_available": {
+        "zh": "发现新版本 v{v}，正在下载…", "en": "Found v{v}, downloading…",
+        "fr": "Nouvelle version v{v} trouvée, téléchargement…",
+        "ja": "新バージョン v{v} を検出、ダウンロード中…",
+    },
+    "update_downloading": {
+        "zh": "正在下载安装包 {pct}%", "en": "Downloading installer {pct}%",
+        "fr": "Téléchargement de l'installateur {pct}%",
+        "ja": "インストーラーをダウンロード中 {pct}%",
+    },
+    "update_failed": {
+        "zh": "检查更新失败，请检查网络后重试",
+        "en": "Update check failed — check your network and retry",
+        "fr": "Échec de la vérification — vérifiez le réseau",
+        "ja": "更新の確認に失敗しました。ネットワークを確認してください",
+    },
+    "update_download_failed": {
+        "zh": "安装包下载失败，请稍后重试",
+        "en": "Installer download failed — try again later",
+        "fr": "Téléchargement de l'installateur échoué",
+        "ja": "インストーラーのダウンロードに失敗しました",
+    },
+    "update_no_asset": {
+        "zh": "新版本没有安装包，请到发布页手动下载",
+        "en": "No installer in that release — download it manually",
+        "fr": "Aucun installateur dans cette version — téléchargez-le manuellement",
+        "ja": "このバージョンにインストーラーがありません。手動でダウンロードしてください",
+    },
+    "update_portable": {
+        "zh": "当前是免安装（U 盘）版本，请到发布页手动下载最新版",
+        "en": "Portable copy — download the latest version manually",
+        "fr": "Version portable — téléchargez la dernière version manuellement",
+        "ja": "ポータブル版です。最新版を手動でダウンロードしてください",
+    },
+    "update_installing": {
+        "zh": "正在安装新版本，程序即将重启…", "en": "Installing, the app will restart…",
+        "fr": "Installation en cours, redémarrage…", "ja": "インストール中。まもなく再起動します…",
+    },
     "lang_updated": {
         "zh": "语言已切换", "en": "Language updated",
         "fr": "Langue modifiée", "ja": "言語を変更しました",
