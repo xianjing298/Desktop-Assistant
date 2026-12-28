@@ -287,6 +287,18 @@ class TestUninstallHelpers(unittest.TestCase):
         self.assertIn('Chr(34) & "C:\\My App\\unins000.exe" & Chr(34)', script)
         self.assertIn("DeleteFile WScript.ScriptFullName", script)
         self.assertIn('CreateObject("WScript.Shell")', script)
+    def test_launch_uninstaller_writes_script_in_app_data_dir(self) -> None:
+        """启动脚本落在应用数据目录，不依赖 tempfile（裁剪运行时没有 string 模块）。"""
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(config, "get_app_data_dir", return_value=tmp), \
+             mock.patch.object(uninstall_module.subprocess, "Popen") as popen:
+            ok = uninstall_module.launch_uninstaller(Path(r"C:\App\unins000.exe"), 10)
+            self.assertTrue(ok)
+            script = Path(tmp) / "uninstall_launch.vbs"
+            self.assertTrue(script.is_file())
+            self.assertIn("WScript.Sleep 10", script.read_text(encoding="utf-16"))
+            popen.assert_called_once()
+            self.assertEqual(popen.call_args.args[0][0], "wscript.exe")
 
 
 class TestOrganizerRegression(PanelFixture):

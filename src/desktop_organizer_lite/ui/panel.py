@@ -1207,7 +1207,12 @@ class FloatingPanel(Win32Window):
         if answer != T.IDYES:
             return
         self.save_position()
-        if not launch_uninstaller(uninstaller):
+        try:
+            launched = launch_uninstaller(uninstaller)
+        except Exception as exc:  # noqa: BLE001 - 任何异常都要提示用户
+            Organizer._log_event(f"UI FAIL UNINSTALL: {exc!r}")
+            launched = False
+        if not launched:
             self.show_notice(self.tr("uninstall_launch_failed"))
             return
         self.destroy()

@@ -270,15 +270,12 @@ class Organizer:
             base = desktop
             if record.origin == "public":
                 public = self.public_desktop
-                if public is None or not public.is_dir():
-                    result.failed.append(f"{record.source_name}: 公共桌面不可用")
-                    remaining.append(record)
-                    continue
-                if not self.is_admin():
-                    result.failed.append(f"{record.source_name}: 需要管理员权限")
-                    remaining.append(record)
-                    continue
-                base = public
+                if public is not None and public.is_dir() and self.is_admin():
+                    base = public
+                else:
+                    # 公共桌面写不进去（无管理员权限）时退回用户桌面：
+                    # 卸载前还原尤其需要这个兜底，否则图标会留在整理目录里。
+                    self._log_event(f"FALLBACK restore {record.source_name}: 退回用户桌面")
             dst = self.unique_target(base, record.source_name)
             if self._move_safe(src, dst):
                 result.moved += 1
@@ -329,8 +326,8 @@ class Organizer:
                     if self.is_admin() and self.public_desktop.is_dir():
                         base = self.public_desktop
                     else:
-                        result.failed.append(f"{src.name}: 公共桌面需要管理员权限")
-                        continue
+                        # 同上：写不进公共桌面就放回用户桌面。
+                        self._log_event(f"FALLBACK restore-category {src.name}: 退回用户桌面")
                 try:
                     dst = self.unique_target(base, src.name)
                 except OSError as exc:

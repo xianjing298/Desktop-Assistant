@@ -99,6 +99,19 @@ class TestOrganizerPublicDesktop(unittest.TestCase):
         self.assertEqual(restored.moved, 2)
         self.assertTrue((self.public / "公共文档.docx").exists())
         self.assertTrue((self.desktop / "我的图片.png").exists())
+    def test_restore_public_falls_back_without_admin(self) -> None:
+        """管理员整理进来的公共桌面图标，普通权限还原时退回用户桌面，而不是留在整理目录。"""
+        organizer = self._organizer(include=True, admin=True)
+        self.assertEqual(organizer.organize().moved, 2)
+        self.assertFalse((self.public / "公共文档.docx").exists())
+
+        organizer.is_admin = lambda: False
+        restored = organizer.restore()
+        self.assertEqual(restored.moved, 2)
+        self.assertTrue((self.desktop / "公共文档.docx").exists())
+        self.assertTrue((self.desktop / "我的图片.png").exists())
+        self.assertFalse((self.root / "文档" / "公共文档.docx").exists())
+        self.assertFalse(self.store.load().items)
 
 
 if __name__ == "__main__":
