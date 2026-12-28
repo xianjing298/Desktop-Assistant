@@ -11,19 +11,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+# 任何情况下都不允许出现的联网手段（WinHTTP 是唯一允许的通道）。
 FORBIDDEN_PATTERNS = (
     r"\bsocket\b",
-    r"\burllib\b",
-    r"\bhttp\.client\b",
     r"\brequests\b",
     r"\bftplib\b",
     r"\bsmtplib\b",
-    r"\bwininet\b",
-    r"\bwinhttp\b",
     r"\burlmon\b",
     r"\bInternetOpen\w*\b",
     r"\bURLDownloadToFile\w*\b",
-    r"\bHttpSendRequest\w*\b",
+)
+
+# 只有「检查更新」的两个模块可以碰网络 API，其余源码一律禁止。
+NETWORK_ALLOWED = ("win32/winhttp.py", "core/update.py")
+NETWORK_PATTERNS = (
+    r"\burllib\b",
+    r"\bhttp\.client\b",
+    r"\bwininet\b",
+    r"\bwinhttp\b",
 )
 
 # 拆分字面量，避免测试源码自身触发禁用符号扫描。
@@ -41,16 +46,34 @@ FORBIDDEN_AUTO_PATTERNS = (
 class TestE2ESmoke(unittest.TestCase):
     """交付产物与零网络红线冒烟测试。"""
 
-    def test_no_network_symbols_in_source(self) -> None:
-        """源码静态扫描确认无网络模块/API。"""
+    def test_network_symbols_confined_to_update(self) -> None:
+        """网络能力只允许出现在检查更新模块，别处一律零命中。"""
         src = ROOT / "src" / "desktop_organizer_lite"
         files = sorted(src.rglob("*.py"))
         self.assertGreaterEqual(len(files), 17)
-        compiled = [re.compile(pattern) for pattern in FORBIDDEN_PATTERNS]
+        always = [re.compile(pattern) for pattern in FORBIDDEN_PATTERNS]
+        update_only = [re.compile(pattern) for pattern in NETWORK_PATTERNS]
         for path in files:
+            rel = path.relative_to(src).as_posix()
             content = path.read_text(encoding="utf-8")
-            for pattern in compiled:
+            for pattern in always:
                 self.assertIsNone(pattern.search(content), f"{path} 命中禁用网络符号 {pattern.pattern}")
+            if rel in NETWORK_ALLOWED:
+                continue
+            for pattern in update_only:
+                self.assertIsNone(pattern.search(content), f"{path} 命中禁用网络符号 {pattern.pattern}")
+
+    def test_update_module_present_and_manual_only(self) -> None:
+        """检查更新模块存在，且只在设置页按钮里被调用（不自动联网）。"""
+        src = ROOT / "src" / "desktop_organizer_lite"
+        for rel in NETWORK_ALLOWED:
+            self.assertTrue((src / rel).is_file(), f"缺少 {rel}")
+        panel = (src / "ui" / "panel.py").read_text(encoding="utf-8")
+        self.assertIn("request_update_check", panel)
+        # 只有点击命中 HitTarget.UPDATE 才发起检查；启动路径不查更新。
+        self.assertIn("elif target == HitTarget.UPDATE:", panel)
+        main = (src / "main.py").read_text(encoding="utf-8")
+        self.assertNotIn("update", main.lower())
 
     def test_no_legacy_scan_or_wait_cursor_symbols(self) -> None:
         """源码与测试静态扫描零命中自动整理与忙光标符号。"""
@@ -66,11 +89,11 @@ class TestE2ESmoke(unittest.TestCase):
         from desktop_organizer_lite import APP_VERSION
         from desktop_organizer_lite import config
 
-        self.assertEqual(APP_VERSION, "1.5.6")
-        self.assertEqual(config.APP_VERSION, "1.5.6")
+        self.assertEqual(APP_VERSION, "1.5.7")
+        self.assertEqual(config.APP_VERSION, "1.5.7")
         self.assertEqual(config.CLOCK_TIMER_ID, 1)
         iss = (ROOT / "installer" / "DesktopAssistantLite.iss").read_text(encoding="utf-8-sig")
-        self.assertIn('#define MyAppVersion "1.5.6"', iss)
+        self.assertIn('#define MyAppVersion "1.5.7"', iss)
 
     def test_no_hardcoded_project_drive(self) -> None:
         """启动器与脚本使用 %~dp0 相对定位，不硬编码项目盘符。"""

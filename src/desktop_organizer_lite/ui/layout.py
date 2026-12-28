@@ -45,6 +45,8 @@ class HitTarget(enum.IntEnum):
     UNINSTALL = 26
     # 设置里的「整理公共桌面图标」开关
     PUBLIC_DESKTOP = 27
+    # 设置里的「检查更新」按钮
+    UPDATE = 28
     LANGUAGE_ZH = 40
     LANGUAGE_EN = 41
     LANGUAGE_FR = 42
@@ -188,9 +190,10 @@ class Layout:
             config.BOTTOM_HEIGHT_DEFAULT if bottom_height is None else bottom_height,
             config.BOTTOM_HEIGHT_MIN, config.BOTTOM_HEIGHT_MAX,
         )
-        # 设置面板内容较高（图标 + 语言 + 还原 + 公共桌面 + 开机启动 + 卸载），打开时抬高内容区。
+        # 设置面板内容较高（图标 + 语言 + 还原 + 公共桌面 + 开机启动 + 卸载 + 检查更新），
+        # 打开设置时把内容区抬到至少 404，保证所有行都在可视范围内。
         if self.settings_open:
-            self.bottom_px = max(self.bottom_px, self.scale(372))
+            self.bottom_px = max(self.bottom_px, self.scale(404))
         self.icon_px: int = config.clamp_int(
             config.ICON_SIZE_DEFAULT if icon_size is None else icon_size,
             config.ICON_SIZE_MIN, config.ICON_SIZE_MAX,
@@ -235,6 +238,8 @@ class Layout:
         self.public_hint_rect: Rect = Rect(0, 0, 0, 0)
         self.startup_toggle_rect: Rect = Rect(0, 0, 0, 0)
         self.settings_hint_rect: Rect = Rect(0, 0, 0, 0)
+        # 设置页「检查更新」按钮（含版本号提示）
+        self.update_rect: Rect = Rect(0, 0, 0, 0)
         # 分类容器动态网格（随宽度与图标尺寸变化）
         self.container_cell_w: int = self.icon_px + CONTAINER_CELL_PAD_W
         self.container_cell_h: int = self.icon_px + CONTAINER_CELL_PAD_H
@@ -441,6 +446,7 @@ class Layout:
             self.public_hint_rect = Rect(0, 0, 0, 0)
             self.startup_toggle_rect = Rect(0, 0, 0, 0)
             self.settings_hint_rect = Rect(0, 0, 0, 0)
+            self.update_rect = Rect(0, 0, 0, 0)
             return
         self.settings_title_rect = Rect(s(8), panel_top + s(6), width - s(16), s(18))
         self.setting_label_rect = Rect(s(8), panel_top + s(30), width - s(16), s(16))
@@ -465,7 +471,9 @@ class Layout:
         # 开机启动勾选（写 HKCU 的 Run 注册项）。
         self.startup_toggle_rect = Rect(s(8), panel_top + s(262), width - s(16), s(26))
         self.uninstall_rect = Rect(s(8), panel_top + s(294), width - s(16), s(24))
-        self.settings_hint_rect = Rect(s(8), panel_top + s(320), width - s(16), s(28))
+        # 「检查更新」：只有用户点它才去 GitHub 查最新版。
+        self.update_rect = Rect(s(8), panel_top + s(322), width - s(16), s(26))
+        self.settings_hint_rect = Rect(s(8), panel_top + s(354), width - s(16), s(28))
         self.hit_boxes.extend(zip(self.setting_chip_rects, ICON_SIZE_TARGETS))
         self.hit_boxes.extend(zip(self.language_chip_rects, LANGUAGE_TARGETS))
         self.hit_boxes.extend([
@@ -474,6 +482,7 @@ class Layout:
             (self.public_toggle_rect, HitTarget.PUBLIC_DESKTOP),
             (self.startup_toggle_rect, HitTarget.STARTUP),
             (self.uninstall_rect, HitTarget.UNINSTALL),
+            (self.update_rect, HitTarget.UPDATE),
         ])
 
     def hit_test(self, x: int, y: int) -> HitTarget:
