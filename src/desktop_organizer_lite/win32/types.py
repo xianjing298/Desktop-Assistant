@@ -347,3 +347,57 @@ DS_CENTER = 0x00000800
 DWLP_USER = -12
 DEFAULT_GUI_FONT = 17
 HWND_BROADCAST = HWND(0xFFFF)
+
+# ---- 删除到回收站 / 全局键盘钩子 / 系统右键菜单 ----
+WM_KEYUP = 0x0101
+WM_SYSKEYDOWN = 0x0104
+VK_DELETE = 0x2E
+WH_KEYBOARD_LL = 13
+HC_ACTION = 0
+
+FO_DELETE = 0x0003
+FOF_SILENT = 0x0004
+FOF_NOCONFIRMATION = 0x0010
+FOF_ALLOWUNDO = 0x0040
+FOF_NOCONFIRMMKDIR = 0x0200
+FOF_NOERRORUI = 0x0400
+
+SW_SHOWNA = 8
+TPM_RETURNCMD = 0x0100
+TPM_RIGHTBUTTON = 0x0002
+MIIM_FTYPE = 0x00000100
+MFT_SEPARATOR = 0x00000800
+
+IID_ISHELLFOLDER = make_guid("{000214E6-0000-0000-C000-000000000046}")
+IID_ICONTEXTMENU = make_guid("{000214E4-0000-0000-C000-000000000046}")
+
+
+class KBDLLHOOKSTRUCT(ctypes.Structure):
+    """WH_KEYBOARD_LL 钩子过程收到的按键信息。"""
+
+    _fields_ = [
+        ("vkCode", DWORD),
+        ("scanCode", DWORD),
+        ("flags", DWORD),
+        ("time", DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class SHFILEOPSTRUCTW(ctypes.Structure):
+    """SHFileOperationW 的入参结构（删除到回收站用）。"""
+
+    _fields_ = [
+        ("hwnd", HWND),
+        ("wFunc", UINT),
+        ("pFrom", ctypes.c_void_p),
+        ("pTo", ctypes.c_void_p),
+        ("fFlags", ctypes.c_uint16),
+        ("fAnyOperationsAborted", BOOL),
+        ("hNameMappings", ctypes.c_void_p),
+        ("lpszProgressTitle", ctypes.c_wchar_p),
+    ]
+
+
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, WPARAM, LPARAM)
+

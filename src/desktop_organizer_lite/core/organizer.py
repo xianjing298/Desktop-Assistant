@@ -39,6 +39,14 @@ class ImportResult:
     failed: list[str] = field(default_factory=list)
 
 
+@dataclass
+class DeleteResult:
+    """删除结果（容器里右键「删除」/选中按 Delete）。"""
+
+    deleted: int = 0
+    failed: list[str] = field(default_factory=list)
+
+
 class Organizer:
     """在虚拟或真实桌面上执行分类归纳与还原。"""
 
@@ -486,6 +494,61 @@ class Organizer:
             manifest.desktop_snapshot = str(desktop)
             self.manifest_store.save(manifest)
         return result
+
+    def delete_paths(self, paths: list[Path]) -> DeleteResult:
+        """把指定项目删除到回收站，并同步清掉它们的映射记录。
+
+        删除走 Shell 的「移到回收站」，用户随时能从回收站找回来；
+        分类目录里的项被删掉后，对应 manifest 记录一并移除，避免
+        「还原桌面」时去还原一个已经不存在的文件。
+        """
+        result = DeleteResult()
+        removed: list[Path] = []
+        for raw in paths:
+            src = Path(raw)
+            if not src.exists():
+                result.failed.append(f"{src.name}: 不存在")
+                continue
+            if not self._recycle_one(src):
+                result.failed.append(f"{src.name}: {self._last_error or 'recycle_failed'}")
+                self._log_event(f"FAIL delete {src.name}: {self._last_error}")
+                continue
+            result.deleted += 1
+            removed.append(src)
+
+        if removed:
+            keys = {(path.parent.name.casefold(), path.name.casefold()) for path in removed}
+            try:
+                manifest = self.manifest_store.load()
+                kept = [
+                    item for item in manifest.items
+                    if (item.category.casefold(), item.stored_name.casefold()) not in keys
+                ]
+                if len(kept) != len(manifest.items):
+                    manifest.items = kept
+                    manifest.organized = bool(kept)
+                    if kept:
+                        self.manifest_store.save(manifest)
+                    else:
+                        self.manifest_store.clear()
+            except OSError:
+                pass
+            self._notify()
+        return result
+
+    def _recycle_one(self, path: Path) -> bool:
+        """把单个项目移进回收站；非 Windows 平台直接失败。"""
+        self._last_error = ""
+        if sys.platform != "win32":
+            self._last_error = "not_windows"
+            return False
+        try:
+            from ..win32.api import Win32API
+
+            return bool(Win32API.recycle_path(path))
+        except (ImportError, OSError) as exc:
+            self._last_error = type(exc).__name__
+            return False
 
     def forget_moved_out(self, paths: list[Path]) -> int:
         """把已被拖出分类目录的文件从映射清单删除（文件本体由资源管理器搬走）。
