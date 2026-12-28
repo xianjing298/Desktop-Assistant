@@ -104,6 +104,27 @@ MessageBoxW = _bind(
 )
 SetCapture = _bind(_user32, "SetCapture", (T.HWND,), T.HWND)
 ReleaseCapture = _bind(_user32, "ReleaseCapture", (), T.BOOL)
+SetForegroundWindow = _bind(_user32, "SetForegroundWindow", (T.HWND,), T.BOOL)
+# 原生右键菜单：弹出菜单与遍历菜单项
+CreatePopupMenu = _bind(_user32, "CreatePopupMenu", (), T.HMENU)
+DestroyMenu = _bind(_user32, "DestroyMenu", (T.HMENU,), T.BOOL)
+TrackPopupMenuEx = _bind(
+    _user32, "TrackPopupMenuEx",
+    (T.HMENU, T.UINT, ctypes.c_int, ctypes.c_int, T.HWND, ctypes.c_void_p),
+    ctypes.c_int,
+)
+GetMenuItemCount = _bind(_user32, "GetMenuItemCount", (T.HMENU,), ctypes.c_int)
+GetMenuItemInfoW = _bind(
+    _user32, "GetMenuItemInfoW", (T.HMENU, T.UINT, T.BOOL, ctypes.c_void_p), T.BOOL
+)
+# 全局低级键盘钩子
+SetWindowsHookExW = _bind(
+    _user32, "SetWindowsHookExW", (ctypes.c_int, T.HOOKPROC, T.HINSTANCE, T.DWORD), T.HANDLE
+)
+UnhookWindowsHookEx = _bind(_user32, "UnhookWindowsHookEx", (T.HANDLE,), T.BOOL)
+CallNextHookEx = _bind(
+    _user32, "CallNextHookEx", (T.HANDLE, ctypes.c_int, T.WPARAM, T.LPARAM), T.LRESULT
+)
 GetCursorPos = _bind(_user32, "GetCursorPos", (ctypes.POINTER(T.POINT),), T.BOOL)
 IsWindow = _bind(_user32, "IsWindow", (T.HWND,), T.BOOL)
 FillRect = _bind(_user32, "FillRect", (T.HDC, ctypes.POINTER(T.RECT), T.HBRUSH), ctypes.c_int)
@@ -197,6 +218,10 @@ SHChangeNotify = _bind(
     _shell32, "SHChangeNotify",
     (ctypes.c_long, T.UINT, ctypes.c_void_p, ctypes.c_void_p), None,
 )
+SHFileOperationW = _bind(
+    _shell32, "SHFileOperationW",
+    (ctypes.POINTER(T.SHFILEOPSTRUCTW),), ctypes.c_int,
+)
 ShellExecuteW = _bind(
     _shell32, "ShellExecuteW",
     (T.HWND, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
@@ -222,6 +247,7 @@ CreateMutexW = _bind(
 )
 ReleaseMutex = _bind(_kernel32, "ReleaseMutex", (T.HANDLE,), T.BOOL)
 CloseHandle = _bind(_kernel32, "CloseHandle", (T.HANDLE,), T.BOOL)
+GetModuleHandleW = _bind(_kernel32, "GetModuleHandleW", (ctypes.c_wchar_p,), T.HANDLE)
 
 
 def GET_X_LPARAM(lparam: int) -> int:
@@ -724,6 +750,48 @@ class Win32API:
                 CoUninitialize()
 
 
+    @staticmethod
+    def get_module_handle() -> int:
+        """当前进程的模块句柄（安装 WH_KEYBOARD_LL 时必需）。"""
+        return int(GetModuleHandleW(None) or 0)
+
+    @staticmethod
+    def set_foreground_window(hwnd: int) -> bool:
+        """把窗口设为前台（原生菜单宿主窗口用，保证点别处能关掉菜单）。"""
+        if not hwnd:
+            return False
+        return bool(SetForegroundWindow(T.HWND(hwnd)))
+
+    @staticmethod
+    def recycle_path(path: Path | str) -> bool:
+        """把单个文件/文件夹移进回收站（可恢复），不弹系统确认框。
+
+        走 SHFileOperationW + FOF_ALLOWUNDO：删除后仍能在回收站里找回来，
+        比 os.remove 安全。返回 True 表示系统已接受该操作。
+        """
+        target = str(path)
+        if not target:
+            return False
+        # pFrom 必须是「\0 分隔、以额外 \0 结尾」的双零结尾字符串。
+        buffer = ctypes.create_unicode_buffer(target, len(target) + 2)
+        op = T.SHFILEOPSTRUCTW()
+        op.hwnd = None
+        op.wFunc = T.FO_DELETE
+        op.pFrom = ctypes.cast(buffer, ctypes.c_void_p)
+        op.pTo = None
+        op.fFlags = (
+            T.FOF_ALLOWUNDO | T.FOF_NOCONFIRMATION | T.FOF_SILENT
+            | T.FOF_NOERRORUI | T.FOF_NOCONFIRMMKDIR
+        )
+        op.fAnyOperationsAborted = 0
+        op.hNameMappings = None
+        op.lpszProgressTitle = None
+        try:
+            code = int(SHFileOperationW(ctypes.byref(op)))
+        except OSError:
+            return False
+        return code == 0 and not int(op.fAnyOperationsAborted)
+
 set_dpi_awareness = Win32API.set_dpi_awareness
 load_arrow_cursor = Win32API.load_arrow_cursor
 set_arrow_cursor = Win32API.set_arrow_cursor
@@ -757,6 +825,9 @@ notify_directory_changed = Win32API.notify_directory_changed
 message_box = Win32API.message_box
 message_box_ex = Win32API.message_box_ex
 register_window_message = Win32API.register_window_message
+get_module_handle = Win32API.get_module_handle
+set_foreground_window = Win32API.set_foreground_window
+recycle_path = Win32API.recycle_path
 broadcast_message = Win32API.broadcast_message
 get_work_area = Win32API.get_work_area
 get_shortcut_info = Win32API.get_shortcut_info

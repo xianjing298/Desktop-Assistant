@@ -234,6 +234,27 @@ STRINGS: dict[str, dict[str, str]] = {
         "zh": "已发送回桌面：{name}", "en": "Sent back: {name}",
         "fr": "Renvoyé sur le bureau : {name}", "ja": "デスクトップに戻しました：{name}",
     },
+    "menu_open": {
+        "zh": "打开", "en": "Open", "fr": "Ouvrir", "ja": "開く",
+    },
+    "menu_delete": {
+        "zh": "删除（移到回收站）", "en": "Delete (to Recycle Bin)",
+        "fr": "Supprimer (vers la corbeille)", "ja": "削除（ごみ箱へ）",
+    },
+    "menu_shell": {
+        "zh": "更多操作（系统菜单）…", "en": "More options (system menu)…",
+        "fr": "Plus d'options (menu système)…", "ja": "その他の操作（システムメニュー）…",
+    },
+    "deleted_one": {
+        "zh": "已删除到回收站：{name}", "en": "Moved to Recycle Bin: {name}",
+        "fr": "Envoyé à la corbeille : {name}", "ja": "ごみ箱に移動しました：{name}",
+    },
+    "delete_failed": {
+        "zh": "删除失败，文件可能被占用，详见日志",
+        "en": "Delete failed — the file may be in use; see the log",
+        "fr": "Échec de la suppression — fichier peut-être utilisé ; voir le journal",
+        "ja": "削除できませんでした（使用中の可能性）。ログを確認してください",
+    },
     "lang_updated": {
         "zh": "语言已切换", "en": "Language updated",
         "fr": "Langue modifiée", "ja": "言語を変更しました",

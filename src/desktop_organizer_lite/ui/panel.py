@@ -18,6 +18,8 @@ from ..win32 import api as W
 from ..win32 import gdi as G
 from ..win32 import types as T
 from ..win32 import dragsource
+from ..win32 import keyhook
+from ..win32 import shell_menu
 from ..win32.dragdrop import DROPEFFECT_MOVE, DROPEFFECT_NONE, FileDropTarget
 from ..win32.window import Win32Window
 from . import theme
@@ -131,6 +133,10 @@ class FloatingPanel(Win32Window):
         self._item_drag_mode: str = ""
         self._press_item: int = -1
         self.activate_msg: int = W.register_window_message("DesktopOrganizerLite.Activate")
+        # 容器里选中图标后按 Delete 删除：面板永远拿不到键盘焦点，
+        # 只能靠全局低级键盘钩子把按键转成这条自定义消息。
+        self.delete_msg: int = T.WM_APP + 11
+        self.key_hook: keyhook.KeyHook | None = None
         # 拖放归档：drop_category 为当前拖拽悬停的分类，"" 表示无有效落点。
         self.drop_category: str = ""
         self.drop_target: FileDropTarget | None = None
@@ -141,6 +147,33 @@ class FloatingPanel(Win32Window):
         self._last_repaint: float = 0.0
         # 记住上一次的前台窗口，切换前台时重画一次画面。
         self._last_foreground: int = 0
+
+    def _install_key_hook(self) -> None:
+        """安装全局键盘钩子（Delete 键删除容器内选中项）。"""
+        if self.key_hook is not None:
+            return
+        try:
+            self.key_hook = keyhook.KeyHook(self._on_global_key)
+            self.key_hook.install()
+        except (OSError, ValueError):
+            self.key_hook = None
+
+    def _on_global_key(self, vk: int) -> None:
+        """钩子线程回调：只做粗筛并投递消息，绝不在钩子里做耗时动作。"""
+        if int(vk) != T.VK_DELETE or not self.hwnd:
+            return
+        if not self.layout.container_open or self.container_view.selected_index is None:
+            return
+        if self._item_drag_mode or self.resizing or self.dragging:
+            return
+        try:
+            screen_x, screen_y = W.get_cursor_pos()
+            x, y = W.screen_to_client(self.hwnd, screen_x, screen_y)
+        except OSError:
+            return
+        if not (0 <= x < self.w and 0 <= y < self.h):
+            return
+        W.PostMessageW(T.HWND(self.hwnd), T.UINT(self.delete_msg), 0, 0)
 
     @staticmethod
     def _query_dpi() -> int:
@@ -190,6 +223,7 @@ class FloatingPanel(Win32Window):
         self.container_view.language = self.lang
         self.set_timer(config.CLOCK_TIMER_ID, config.CLOCK_TIMER_MS)
         self._register_drop_target()
+        self._install_key_hook()
         self.invalidate()
 
     # ---------- 布局 ----------
@@ -840,11 +874,11 @@ class FloatingPanel(Win32Window):
         return ""
 
     def on_rbutton_up(self, x: int, y: int) -> None:
-        """右键图标＝「发送回桌面」菜单；右键分类标签＝「新建/删除分类」菜单。"""
+        """右键图标＝「打开/发送回桌面/删除/系统菜单」；右键分类标签＝增删分类。"""
         if self.layout.container_open:
             index = self.container_view.hit_index(x, y, self.layout)
             if index >= 0:
-                self.send_item_back(index)
+                self.show_item_menu(index)
                 return
         category = self.category_at(x, y)
         if not category:
@@ -870,23 +904,46 @@ class FloatingPanel(Win32Window):
         elif choice == "remove":
             self.request_remove_category(category)
 
-    def send_item_back(self, index: int) -> None:
-        """右键菜单「发送回桌面」：把该图标移回桌面并清掉映射记录。"""
+    def show_item_menu(self, index: int) -> None:
+        """容器里右键图标：打开 / 发送回桌面 / 删除 / 系统右键菜单。"""
         items = self.container_view.items
         if not (0 <= index < len(items)):
             return
-        item = items[index]
         self.container_view.set_selected(index)
         self._raise_panel()
+        self.invalidate(self.layout.container_rect.as_tuple())
         try:
             screen_x, screen_y = W.get_cursor_pos()
         except OSError:
             screen_x, screen_y = 0, 0
         choice = ContextMenu([
+            ("open", self.tr("menu_open"), True),
             ("send_back", self.tr("menu_send_back"), True),
+            ("delete", self.tr("menu_delete"), True),
+            ("shell", self.tr("menu_shell"), True),
         ]).show_at(screen_x, screen_y)
-        if choice != "send_back":
+        if choice == "open":
+            self.open_item(index)
+        elif choice == "send_back":
+            self.send_item_back(index)
+        elif choice == "delete":
+            self.delete_item(index)
+        elif choice == "shell":
+            self.show_item_shell_menu(index)
+
+    def open_item(self, index: int) -> None:
+        """用系统默认程序打开容器里的一项。"""
+        items = self.container_view.items
+        if 0 <= index < len(items):
+            W.shell_open(items[index].path)
+
+    def send_item_back(self, index: int) -> None:
+        """把该图标移回桌面并清掉映射记录。"""
+        items = self.container_view.items
+        if not (0 <= index < len(items)):
             return
+        item = items[index]
+        self.container_view.set_selected(index)
         try:
             result = self.organizer.restore_paths([item.path])
         except OSError:
@@ -896,10 +953,79 @@ class FloatingPanel(Win32Window):
             self.show_notice(self.tr("op_failed_retry"))
             return
         self.show_notice(self.tr("restored_one", name=item.display_name))
-        if self.layout.container_open:
-            self.container_view.refresh(self.layout)
-            self._apply_container_order()
-            self.invalidate(self.layout.container_rect.as_tuple())
+        self._refresh_container()
+
+    def delete_item(self, index: int) -> None:
+        """把容器里的一项删到回收站，并同步卡片与映射记录。"""
+        items = self.container_view.items
+        if not (0 <= index < len(items)):
+            return
+        item = items[index]
+        try:
+            result = self.organizer.delete_paths([item.path])
+        except OSError:
+            self._log_exception(HitTarget.NONE)
+            self.show_notice(self.tr("op_failed_retry"))
+            return
+        if result.deleted <= 0:
+            for line in result.failed:
+                Organizer._log_event(f"FAIL delete-item {line}")
+            self.show_notice(self.tr("delete_failed"))
+            self._refresh_container()
+            return
+        self.show_notice(self.tr("deleted_one", name=item.display_name))
+        self._refresh_container()
+
+    def delete_selected_item(self) -> None:
+        """按 Delete 删除容器里选中的那一项（没有选中就什么都不做）。"""
+        if not self.layout.container_open:
+            return
+        index = self.container_view.selected_index
+        if index is None:
+            return
+        self.delete_item(index)
+
+    def show_item_shell_menu(self, index: int) -> None:
+        """弹出 Windows 原生右键菜单（打开方式、复制、属性、压缩……）。"""
+        items = self.container_view.items
+        if not (0 <= index < len(items)):
+            return
+        item = items[index]
+        self.container_view.set_selected(index)
+        self.invalidate(self.layout.container_rect.as_tuple())
+        try:
+            screen_x, screen_y = W.get_cursor_pos()
+        except OSError:
+            return
+        try:
+            shell_menu.show_shell_menu(str(item.path), screen_x, screen_y)
+        except Exception:  # noqa: BLE001 - 系统菜单异常不得终止消息循环
+            self._log_exception(HitTarget.NONE)
+            self.show_notice(self.tr("op_failed_log"))
+        self._sync_after_shell_command()
+
+    def _sync_after_shell_command(self) -> None:
+        """系统菜单可能改名/移动/删除文件：刷新卡片并清掉失效的映射记录。"""
+        if not self.layout.container_open:
+            return
+        before = [item.path for item in self.container_view.items]
+        self.container_view.refresh(self.layout)
+        missing = [path for path in before if not path.exists()]
+        if missing:
+            try:
+                self.organizer.forget_moved_out(missing)
+            except OSError:
+                pass
+        self._apply_container_order()
+        self.invalidate(self.layout.container_rect.as_tuple())
+
+    def _refresh_container(self) -> None:
+        """容器打开时刷新列表、按保存的顺序重排并重绘。"""
+        if not self.layout.container_open:
+            return
+        self.container_view.refresh(self.layout)
+        self._apply_container_order()
+        self.invalidate(self.layout.container_rect.as_tuple())
 
     def request_add_category(self) -> None:
         """弹输入框新增分类卡片；校验重名与非法字符。"""
@@ -1350,6 +1476,9 @@ class FloatingPanel(Win32Window):
 
     def on_destroy(self) -> None:
         """注销拖放目标、释放容器与全部 HICON/GDI 句柄，并保存位置。"""
+        if self.key_hook is not None:
+            self.key_hook.uninstall()
+            self.key_hook = None
         if self.drop_target is not None:
             self.drop_target.revoke()
             self.drop_target = None
@@ -1426,6 +1555,10 @@ class FloatingPanel(Win32Window):
             ):
                 W.set_nwse_cursor()
                 return 1
+        if self.delete_msg and msg == self.delete_msg:
+            # 全局钩子转发来的 Delete 键：在这里做真正的删除动作。
+            self.delete_selected_item()
+            return 0
         if self.activate_msg and msg == self.activate_msg:
             if self.always_on_top:
                 W.set_window_topmost(self.hwnd, True)
