@@ -32,6 +32,22 @@ class Settings:
     organize_public_desktop: bool = False
     # 界面语言：zh / en / fr / ja；非中文只显示公历日期。
     language: str = "zh"
+    # 各分类内的图标顺序：分类名 -> 磁盘文件名列表（用户拖拽排序的结果）。
+    icon_order: dict[str, list[str]] = field(default_factory=dict)
+
+
+def normalize_icon_order(value: object) -> dict[str, list[str]]:
+    """净化「分类 -> 文件名列表」：丢弃非字符串与非列表项，限制长度避免异常配置。"""
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, list[str]] = {}
+    for key, names in value.items():
+        if not isinstance(key, str) or not isinstance(names, list):
+            continue
+        cleaned = [str(name) for name in names if isinstance(name, str) and name][:2000]
+        if cleaned:
+            result[key] = cleaned
+    return result
 
 
 class SettingsStore:
@@ -76,6 +92,7 @@ class SettingsStore:
                 ),
                 organize_public_desktop=bool(data.get("organize_public_desktop", False)),
                 language=str(data.get("language", "zh")),
+                icon_order=normalize_icon_order(data.get("icon_order", {})),
             )
         except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
             return Settings()
@@ -101,6 +118,7 @@ class SettingsStore:
             "categories": config.normalize_categories(settings.categories),
             "organize_public_desktop": bool(settings.organize_public_desktop),
             "language": settings.language,
+            "icon_order": normalize_icon_order(settings.icon_order),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")

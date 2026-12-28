@@ -222,6 +222,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "zh": "该文件已在对应分类中", "en": "This file is already in that category",
         "fr": "Ce fichier est déjà dans cette catégorie", "ja": "このファイルは既に分類内にあります",
     },
+    "drag_out_done": {
+        "zh": "已从分类移出：{name}", "en": "Moved out: {name}",
+        "fr": "Retiré de la catégorie : {name}", "ja": "分類から移動しました：{name}",
+    },
     "lang_updated": {
         "zh": "语言已切换", "en": "Language updated",
         "fr": "Langue modifiée", "ja": "言語を変更しました",
