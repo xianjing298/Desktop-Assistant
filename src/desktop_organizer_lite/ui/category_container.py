@@ -84,6 +84,8 @@ class CategoryContainerView:
         self.scroll_row: int = 0
         self.hover_index: int | None = None
         self.selected_index: int | None = None
+        # 拖拽排序时的插入位置（0..len(items)），None 表示未在排序。
+        self.drop_slot: int | None = None
 
     def open(self, category: str, layout: Layout) -> None:
         """切换分类、扫描目录并重置滚动与悬停/选中状态。"""
@@ -91,6 +93,7 @@ class CategoryContainerView:
         self.scroll_row = 0
         self.hover_index = None
         self.selected_index = None
+        self.drop_slot = None
         self.refresh(layout)
 
     def close(self) -> None:
@@ -100,6 +103,7 @@ class CategoryContainerView:
         self.scroll_row = 0
         self.hover_index = None
         self.selected_index = None
+        self.drop_slot = None
 
     def release_icons(self) -> None:
         """释放所有缩放图标句柄（面板销毁时调用）。"""
@@ -117,6 +121,7 @@ class CategoryContainerView:
         self.items = self.scan(directory)
         self.scroll_row = min(self.scroll_row, self.max_scroll_row(layout))
         self.hover_index = None
+        self.drop_slot = None
         if selected_path is not None:
             self.selected_index = next(
                 (index for index, item in enumerate(self.items) if item.path == selected_path),
@@ -216,6 +221,63 @@ class CategoryContainerView:
             return False
         self.hover_index = resolved
         return True
+
+    def apply_order(self, names: list[str] | tuple[str, ...]) -> bool:
+        """按已保存的文件名顺序重排当前列表；未知名称保持原有相对顺序追加在后。"""
+        if not names or not self.items:
+            return False
+        position = {str(name).casefold(): index for index, name in enumerate(names)}
+        fallback = len(position)
+        selected_path = None
+        if self.selected_index is not None and 0 <= self.selected_index < len(self.items):
+            selected_path = self.items[self.selected_index].path
+        ordered = sorted(self.items, key=lambda item: position.get(item.name.casefold(), fallback))
+        if [item.name for item in ordered] == [item.name for item in self.items]:
+            return False
+        self.items = ordered
+        self.hover_index = None
+        if selected_path is not None:
+            self.selected_index = next(
+                (index for index, item in enumerate(ordered) if item.path == selected_path),
+                None,
+            )
+        return True
+
+    def slot_at(self, x: int, y: int, layout: Layout) -> int:
+        """返回指针处的插入位置（0..len(items)），用于拖拽排序。"""
+        if not self.items:
+            return 0
+        cols = max(1, layout.container_cols)
+        rows = max(1, layout.container_rows)
+        s = layout.scale
+        grid_x, grid_y, pitch_x, pitch_y = self.grid_geometry(layout)
+        if pitch_x <= 0 or pitch_y <= 0:
+            return len(self.items)
+        local_x = x - grid_x
+        local_y = y - grid_y
+        col = max(0, min(cols - 1, int(local_x // pitch_x))) if local_x > 0 else 0
+        row = max(0, min(rows - 1, int(local_y // pitch_y))) if local_y > 0 else 0
+        slot = (self.scroll_row + row) * cols + col
+        # 落在格子右半边时插到该格之后，手感更接近资源管理器。
+        if local_x - col * pitch_x > s(layout.container_cell_w) / 2:
+            slot += 1
+        return max(0, min(slot, len(self.items)))
+
+    def move_item(self, source: int, slot: int | None) -> int | None:
+        """把第 source 项挪到插入位置 slot，返回移动后的下标（无效输入返回 None）。"""
+        if slot is None or not (0 <= source < len(self.items)):
+            return None
+        target = int(slot)
+        if target > source:
+            target -= 1
+        target = max(0, min(target, len(self.items) - 1))
+        if target == source:
+            return source
+        item = self.items.pop(source)
+        self.items.insert(target, item)
+        self.hover_index = None
+        self.selected_index = target
+        return target
 
     def set_selected(self, index: int) -> None:
         """设置单选索引，负数或越界时清空。"""
@@ -327,6 +389,9 @@ class CategoryContainerView:
                 10, False, T.DT_CENTER,
             )
 
+        if self.drop_slot is not None:
+            self._draw_drop_slot(hdc, layout, gdi)
+
         max_row = self.max_scroll_row(layout)
         if max_row > 0:
             bar_w = max(s(CONTAINER_SCROLLBAR_W), 2)
@@ -337,3 +402,21 @@ class CategoryContainerView:
             thumb_y = grid.y + (grid_h - thumb_h) * self.scroll_row // max_row
             G.fill_rect(hdc, (bar_x, thumb_y, bar_x + bar_w, thumb_y + thumb_h),
                         theme.SCROLLBAR_COLOR, gdi)
+
+    def _draw_drop_slot(self, hdc: int, layout: Layout, gdi: G.GdiResources) -> None:
+        """绘制拖拽排序时的竖直插入指示线。"""
+        cols = max(1, layout.container_cols)
+        slot = max(0, min(int(self.drop_slot or 0), len(self.items)))
+        row = slot // cols
+        col = slot % cols
+        if row < self.scroll_row or row >= self.scroll_row + layout.container_rows:
+            return
+        s = layout.scale
+        grid_x, grid_y, pitch_x, pitch_y = self.grid_geometry(layout)
+        cell_w = s(layout.container_cell_w)
+        cell_h = s(layout.container_cell_h)
+        x = grid_x + col * pitch_x if col < cols - 1 else grid_x + col * pitch_x + cell_w
+        top = grid_y + (row - self.scroll_row) * pitch_y
+        G.fill_rect(hdc, (x - s(1), top + s(2), x + s(2), top + cell_h - s(2)),
+                    theme.ACCENT, gdi)
+

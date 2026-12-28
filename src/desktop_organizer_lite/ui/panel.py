@@ -17,6 +17,7 @@ from ..core.uninstall import find_uninstaller, launch_uninstaller
 from ..win32 import api as W
 from ..win32 import gdi as G
 from ..win32 import types as T
+from ..win32 import dragsource
 from ..win32.dragdrop import DROPEFFECT_MOVE, DROPEFFECT_NONE, FileDropTarget
 from ..win32.window import Win32Window
 from . import theme
@@ -126,6 +127,9 @@ class FloatingPanel(Win32Window):
         self._pressed_target: HitTarget = HitTarget.NONE
         self._press_point: tuple[int, int] = (0, 0)
         self._moved_distance: int = 0
+        # 容器内图标拖拽："" 空闲 / "pending" 按下待定 / "reorder" 正在排序。
+        self._item_drag_mode: str = ""
+        self._press_item: int = -1
         self.activate_msg: int = W.register_window_message("DesktopOrganizerLite.Activate")
         # 拖放归档：drop_category 为当前拖拽悬停的分类，"" 表示无有效落点。
         self.drop_category: str = ""
@@ -604,10 +608,21 @@ class FloatingPanel(Win32Window):
             self._drag_offset_x = x
             self._drag_offset_y = y
             W.SetCapture(T.HWND(self.hwnd))
+        if self.layout.container_open and not self.resizing and not self.dragging:
+            index = self.container_view.hit_index(x, y, self.layout)
+            if index >= 0:
+                # 按住图标：小位移算点击，窗口内拖＝排序，拖出窗口＝搬到桌面。
+                self._press_item = index
+                self._item_drag_mode = "pending"
+                if self.hwnd:
+                    W.SetCapture(T.HWND(self.hwnd))
 
     def on_mouse_move(self, x: int, y: int) -> None:
-        """缩放窗口、拖拽窗口或更新容器悬停高亮。"""
+        """缩放窗口、拖拽窗口、拖拽图标或更新容器悬停高亮。"""
         self._touch_raise()
+        if self._item_drag_mode:
+            self._on_item_drag_move(x, y)
+            return
         if self.resizing:
             self._apply_resize(x, y)
             return
@@ -660,6 +675,7 @@ class FloatingPanel(Win32Window):
             self.active_tag = category
             self._apply_layout(False, True, False)
             self.container_view.open(category, self.layout)
+            self._apply_container_order()
             self._resize_anchor = (x, y)
             self._resize_base = (self.settings.panel_width, self.settings.bottom_height)
             return
@@ -671,6 +687,7 @@ class FloatingPanel(Win32Window):
         )
         if self.layout.container_open:
             self.container_view.refresh(self.layout)
+            self._apply_container_order()
         self._resize_anchor = (x, y)
         self._resize_base = (new_width, self.settings.bottom_height)
 
@@ -685,6 +702,24 @@ class FloatingPanel(Win32Window):
 
     def on_lbutton_up(self, x: int, y: int) -> None:
         """结束缩放/拖拽，选中容器项或执行命中按钮的业务动作。"""
+        if self._item_drag_mode:
+            mode = self._item_drag_mode
+            self._item_drag_mode = ""
+            if self.hwnd:
+                W.ReleaseCapture()
+            if mode == "reorder":
+                source_index = self._press_item
+                slot = self.container_view.drop_slot
+                self._press_item = -1
+                self.container_view.drop_slot = None
+                if slot is not None and source_index >= 0:
+                    self.container_view.move_item(source_index, slot)
+                    self._save_container_order()
+                self.invalidate(self.layout.container_rect.as_tuple())
+                self._pressed_target = HitTarget.NONE
+                return
+            self._press_item = -1
+            self.container_view.drop_slot = None
         if self.resizing:
             self.resizing = False
             W.ReleaseCapture()
@@ -925,6 +960,83 @@ class FloatingPanel(Win32Window):
             self.calendar = CalendarView(self.view_year, self.view_month)
         self._apply_layout(open_calendar, False, False)
 
+    # ---------- 容器内图标拖拽 ----------
+    def _inside_client(self, x: int, y: int) -> bool:
+        """判断客户端坐标是否仍落在面板窗口内。"""
+        return 0 <= x < self.w and 0 <= y < self.h
+
+    def _on_item_drag_move(self, x: int, y: int) -> None:
+        """按住图标移动：窗口内＝排序（显示插入线），拖出窗口＝交给系统拖放。"""
+        if self._item_drag_mode == "pending":
+            dx = abs(x - self._press_point[0])
+            dy = abs(y - self._press_point[1])
+            if max(dx, dy) < self.s(4):
+                return
+            if not self._inside_client(x, y):
+                index = self._press_item
+                self._item_drag_mode = ""
+                self._press_item = -1
+                self.container_view.drop_slot = None
+                if self.hwnd:
+                    W.ReleaseCapture()
+                self._start_drag_out(index)
+                return
+            self._item_drag_mode = "reorder"
+            self.container_view.drop_slot = self.container_view.slot_at(x, y, self.layout)
+            self.invalidate(self.layout.container_rect.as_tuple())
+            return
+        slot = self.container_view.slot_at(x, y, self.layout)
+        if slot != self.container_view.drop_slot:
+            self.container_view.drop_slot = slot
+            self.invalidate(self.layout.container_rect.as_tuple())
+
+    def _start_drag_out(self, index: int) -> None:
+        """把第 index 个图标交给系统拖放：拖到桌面或资源管理器即被搬走。"""
+        items = self.container_view.items
+        if not (0 <= index < len(items)):
+            return
+        item = items[index]
+        effect = dragsource.DROPEFFECT_NONE
+        try:
+            effect = dragsource.do_drag_drop(int(self.hwnd or 0), [str(item.path)])
+        except OSError:
+            self._log_exception(HitTarget.NONE)
+        self._after_drag_out(item, effect)
+
+    def _after_drag_out(self, item, effect: int) -> None:
+        """拖放结束：文件真被搬走就清掉映射记录并刷新容器。"""
+        if item.path.exists():
+            if self.layout.container_open:
+                self.invalidate(self.layout.container_rect.as_tuple())
+            return
+        try:
+            self.organizer.forget_moved_out([item.path])
+        except OSError:
+            self._log_exception(HitTarget.NONE)
+        if self.layout.container_open:
+            self.container_view.refresh(self.layout)
+            self._apply_container_order()
+            self.invalidate(self.layout.container_rect.as_tuple())
+        self.show_notice(self.tr("drag_out_done", name=item.display_name))
+
+    def _apply_container_order(self) -> None:
+        """按设置里保存的顺序重排当前分类（新出现的文件追加在后）。"""
+        category = self.container_view.category
+        if not category:
+            return
+        self.container_view.apply_order(self.settings.icon_order.get(category, []))
+
+    def _save_container_order(self) -> None:
+        """把当前分类的图标顺序写入设置，下次打开保持一致。"""
+        category = self.container_view.category
+        if not category:
+            return
+        names = [item.name for item in self.container_view.items]
+        if self.settings.icon_order.get(category) == names:
+            return
+        self.settings.icon_order[category] = names
+        self.settings_store.save(self.settings)
+
     def open_category(self, category: str) -> None:
         """点击分类标签直接打开（或切换）该分类容器；重复点击保持打开，不做收起。"""
         switching = self.layout.container_open and self.active_tag != category
@@ -935,6 +1047,7 @@ class FloatingPanel(Win32Window):
             # 切换分类时先清空旧列表，避免旧图标在新内容刷新前被复用。
             self.container_view.close()
         self.container_view.open(category, self.layout)
+        self._apply_container_order()
         # 尺寸没变时窗口不会自动重绘，这里强制整窗重绘，保证切换立刻可见。
         self.invalidate()
 
@@ -1135,6 +1248,7 @@ class FloatingPanel(Win32Window):
             self.invalidate(self.layout.action_row_rect.as_tuple())
             if self.layout.container_open:
                 self.container_view.refresh(self.layout)
+                self._apply_container_order()
                 self.invalidate(self.layout.container_rect.as_tuple())
             suffix = self.tr("skipped_suffix", n=len(result.failed)) if result.failed else ""
             self.show_notice(self.tr(

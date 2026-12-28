@@ -66,11 +66,11 @@ class TestE2ESmoke(unittest.TestCase):
         from desktop_organizer_lite import APP_VERSION
         from desktop_organizer_lite import config
 
-        self.assertEqual(APP_VERSION, "1.4.3")
-        self.assertEqual(config.APP_VERSION, "1.4.3")
+        self.assertEqual(APP_VERSION, "1.5.0")
+        self.assertEqual(config.APP_VERSION, "1.5.0")
         self.assertEqual(config.CLOCK_TIMER_ID, 1)
         iss = (ROOT / "installer" / "DesktopAssistantLite.iss").read_text(encoding="utf-8-sig")
-        self.assertIn('#define MyAppVersion "1.4.3"', iss)
+        self.assertIn('#define MyAppVersion "1.5.0"', iss)
 
     def test_no_hardcoded_project_drive(self) -> None:
         """启动器与脚本使用 %~dp0 相对定位，不硬编码项目盘符。"""

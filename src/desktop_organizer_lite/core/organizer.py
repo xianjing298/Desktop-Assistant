@@ -437,6 +437,30 @@ class Organizer:
             self.manifest_store.save(manifest)
         return result
 
+    def forget_moved_out(self, paths: list[Path]) -> int:
+        """把已被拖出分类目录的文件从映射清单删除（文件本体由资源管理器搬走）。
+
+        返回删除的记录条数；没有任何匹配时不写盘。
+        """
+        keys: set[tuple[str, str]] = set()
+        for path in paths:
+            item = Path(path)
+            keys.add((item.parent.name.casefold(), item.name.casefold()))
+        if not keys:
+            return 0
+        manifest = self.manifest_store.load()
+        kept = [
+            record for record in manifest.items
+            if (record.category.casefold(), record.stored_name.casefold()) not in keys
+        ]
+        removed = len(manifest.items) - len(kept)
+        if removed <= 0:
+            return 0
+        manifest.items = kept
+        manifest.organized = bool(kept)
+        self.manifest_store.save(manifest)
+        return removed
+
     @staticmethod
     def unique_target(directory: Path, name: str) -> Path:
         """生成不覆盖任何已有文件的目标路径，冲突追加 (1)/(2)...。"""
