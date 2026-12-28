@@ -1,5 +1,5 @@
 ﻿#define MyAppName "先净桌面助手"
-#define MyAppVersion "1.5.3"
+#define MyAppVersion "1.5.4"
 #define MyAppExeName "XianJingDesk.exe"
 
 [Setup]
@@ -40,7 +40,7 @@ Source: "..\build\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubd
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autodesktop}\先净桌面助手.lnk"; Filename: "{app}\runtime\{#MyAppExeName}"; Parameters: "-S -E ""{app}\app\desktop_organizer_lite\main.py"""; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
+Name: "{autodesktop}\先净桌面助手"; Filename: "{app}\runtime\{#MyAppExeName}"; Parameters: "-S -E ""{app}\app\desktop_organizer_lite\main.py"""; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "先净桌面助手"; ValueData: """{app}\runtime\{#MyAppExeName}"" -S -E ""{app}\app\desktop_organizer_lite\main.py"""; Tasks: startupicon

@@ -66,11 +66,11 @@ class TestE2ESmoke(unittest.TestCase):
         from desktop_organizer_lite import APP_VERSION
         from desktop_organizer_lite import config
 
-        self.assertEqual(APP_VERSION, "1.5.3")
-        self.assertEqual(config.APP_VERSION, "1.5.3")
+        self.assertEqual(APP_VERSION, "1.5.4")
+        self.assertEqual(config.APP_VERSION, "1.5.4")
         self.assertEqual(config.CLOCK_TIMER_ID, 1)
         iss = (ROOT / "installer" / "DesktopAssistantLite.iss").read_text(encoding="utf-8-sig")
-        self.assertIn('#define MyAppVersion "1.5.3"', iss)
+        self.assertIn('#define MyAppVersion "1.5.4"', iss)
 
     def test_no_hardcoded_project_drive(self) -> None:
         """启动器与脚本使用 %~dp0 相对定位，不硬编码项目盘符。"""
@@ -121,7 +121,8 @@ class TestE2ESmoke(unittest.TestCase):
         self.assertIn('#define MyAppName "先净桌面助手"', text)
         self.assertIn("PrivilegesRequired=lowest", text)
         self.assertIn("{localappdata}\\Programs\\XianJingDesktopAssistant", text)
-        self.assertIn("{autodesktop}\\先净桌面助手.lnk", text)
+        self.assertIn("{autodesktop}\\先净桌面助手", text)
+        self.assertNotIn("先净桌面助手.lnk", text.split("[Icons]")[1].split("[Registry]")[0])
         self.assertIn("OutputBaseFilename=先净桌面助手_Setup", text)
         self.assertIn("Tasks: desktopicon", text)
         self.assertIn("Tasks: startupicon", text)
