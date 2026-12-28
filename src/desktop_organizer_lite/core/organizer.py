@@ -367,6 +367,59 @@ class Organizer:
         result.already_clean = result.moved == 0 and not result.failed
         return result
 
+    def restore_paths(self, paths: list[Path]) -> OrganizeResult:
+        """把指定的几个项目移回桌面根目录，并去掉它们对应的映射记录。
+
+        用于容器里右键「发送回桌面」：只动这几个文件，其它分类项不受影响。
+        """
+        desktop = self._refresh_desktop()
+        result = OrganizeResult()
+        manifest = self.manifest_store.load()
+        origins = {item.stored_name: item.origin for item in manifest.items}
+        moved_from: list[Path] = []
+        for raw in paths:
+            src = Path(raw)
+            if not src.exists():
+                result.failed.append(f"{src.name}: 不存在")
+                continue
+            base = desktop
+            if origins.get(src.name) == "public" and self.public_desktop is not None:
+                if self.is_admin() and self.public_desktop.is_dir():
+                    base = self.public_desktop
+                else:
+                    # 公共桌面写不进去时退回用户桌面：用户要的是「回到桌面」。
+                    base = desktop
+                    self._log_event(f"FALLBACK restore-path {src.name}: 退回用户桌面")
+            try:
+                dst = self.unique_target(base, src.name)
+            except OSError as exc:
+                code = exc.winerror if sys.platform == "win32" else exc.errno
+                result.failed.append(f"{src.name}: {code}")
+                continue
+            if self._move_safe(src, dst):
+                result.moved += 1
+                moved_from.append(src)
+            else:
+                result.failed.append(f"{src.name}: {self._last_error}")
+                self._log_event(f"FAIL restore-path {src.name}: {self._last_error}")
+
+        if moved_from:
+            names = {(path.parent.name.casefold(), path.name.casefold()) for path in moved_from}
+            remaining = [
+                item for item in manifest.items
+                if (item.category.casefold(), item.stored_name.casefold()) not in names
+            ]
+            manifest.items = remaining
+            manifest.organized = bool(remaining)
+            manifest.desktop_snapshot = str(desktop)
+            if remaining:
+                self.manifest_store.save(manifest)
+            else:
+                self.manifest_store.clear()
+            self._notify()
+        result.already_clean = result.moved == 0 and not result.failed
+        return result
+
     def _normalized(self, path: Path) -> str:
         """路径规范化（大小写无关 + 解析符号链接），用于归属比较。"""
         try:

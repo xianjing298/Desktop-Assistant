@@ -243,6 +243,18 @@ class TestContainerReorder(unittest.TestCase):
         self.assertEqual(len(panel.container_view.items), 3)
         self.assertEqual(len(self.manifest.load().items), 1)
 
+    def test_slight_overshoot_keeps_reordering(self) -> None:
+        """指针轻微溢出窗口（边距内）仍算排序，避免手抖误触拖出。"""
+        panel = self.panel
+        panel.open_category("程序")
+        start = self._cell_center(0)
+        with mock.patch.object(dragsource, "do_drag_drop") as caller:
+            panel.on_lbutton_down(*start)
+            panel.on_mouse_move(panel.w + 2, start[1])
+        caller.assert_not_called()
+        self.assertEqual(panel._item_drag_mode, "reorder")
+        panel.on_lbutton_up(panel.w + 2, start[1])
+
     def test_click_without_move_only_selects(self) -> None:
         """按下即松开不触发排序或拖出，只做选中。"""
         panel = self.panel

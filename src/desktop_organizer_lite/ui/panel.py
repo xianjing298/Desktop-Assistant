@@ -830,7 +830,12 @@ class FloatingPanel(Win32Window):
         return ""
 
     def on_rbutton_up(self, x: int, y: int) -> None:
-        """右键分类标签：弹出「新建/删除分类」菜单。"""
+        """右键图标＝「发送回桌面」菜单；右键分类标签＝「新建/删除分类」菜单。"""
+        if self.layout.container_open:
+            index = self.container_view.hit_index(x, y, self.layout)
+            if index >= 0:
+                self.send_item_back(index)
+                return
         category = self.category_at(x, y)
         if not category:
             return
@@ -854,6 +859,37 @@ class FloatingPanel(Win32Window):
             self.request_add_category()
         elif choice == "remove":
             self.request_remove_category(category)
+
+    def send_item_back(self, index: int) -> None:
+        """右键菜单「发送回桌面」：把该图标移回桌面并清掉映射记录。"""
+        items = self.container_view.items
+        if not (0 <= index < len(items)):
+            return
+        item = items[index]
+        self.container_view.set_selected(index)
+        self._raise_panel()
+        try:
+            screen_x, screen_y = W.get_cursor_pos()
+        except OSError:
+            screen_x, screen_y = 0, 0
+        choice = ContextMenu([
+            ("send_back", self.tr("menu_send_back"), True),
+        ]).show_at(screen_x, screen_y)
+        if choice != "send_back":
+            return
+        try:
+            result = self.organizer.restore_paths([item.path])
+        except OSError:
+            self.show_notice(self.tr("op_failed_retry"))
+            return
+        if result.failed:
+            self.show_notice(self.tr("op_failed_retry"))
+            return
+        self.show_notice(self.tr("restored_one", name=item.display_name))
+        if self.layout.container_open:
+            self.container_view.refresh(self.layout)
+            self._apply_container_order()
+            self.invalidate(self.layout.container_rect.as_tuple())
 
     def request_add_category(self) -> None:
         """弹输入框新增分类卡片；校验重名与非法字符。"""
@@ -965,6 +1001,11 @@ class FloatingPanel(Win32Window):
         """判断客户端坐标是否仍落在面板窗口内。"""
         return 0 <= x < self.w and 0 <= y < self.h
 
+    def _inside_client_with_margin(self, x: int, y: int) -> bool:
+        """判断坐标是否仍算「在面板内」；留出边距吸收手抖式的轻微溢出。"""
+        margin = self.s(6)
+        return -margin <= x < self.w + margin and -margin <= y < self.h + margin
+
     def _on_item_drag_move(self, x: int, y: int) -> None:
         """按住图标移动：窗口内＝排序（显示插入线），拖出窗口＝交给系统拖放。"""
         if self._item_drag_mode == "pending":
@@ -972,7 +1013,7 @@ class FloatingPanel(Win32Window):
             dy = abs(y - self._press_point[1])
             if max(dx, dy) < self.s(4):
                 return
-            if not self._inside_client(x, y):
+            if not self._inside_client_with_margin(x, y):
                 index = self._press_item
                 self._item_drag_mode = ""
                 self._press_item = -1
