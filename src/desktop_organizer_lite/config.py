@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "先净桌面助手"
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.5.2"
 CATEGORY_ROOT_NAME = "桌面整理"
 APP_SHORTCUT_NAME = "先净桌面助手.lnk"
 LOCAL_APPDATA_DIR_NAME = "DesktopOrganizerLite"
@@ -99,8 +99,10 @@ for _category, _exts in (
 
 # 面板点一下浮到最上层后，静置多少秒重新沉到普通窗口之下。
 ZORDER_FLOAT_SECONDS = 8
+# 面板贴底时每隔多少秒兜底重绘一次（防止全屏程序退出后画面残留空白）
+ZORDER_REPAINT_SECONDS = 5.0
 
-CLOCK_TIMER_MS = 1000
+CLOCK_TIMER_MS = 250  # 250ms 轮询：前台切换后能立刻重画面板（1s 太慢，会空白一阵）
 CLOCK_TIMER_ID = 1
 
 # 面板尺寸与图标尺寸可调范围（逻辑 96 DPI 像素）

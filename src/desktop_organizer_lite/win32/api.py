@@ -83,6 +83,14 @@ SetLayeredWindowAttributes = _bind(
 SetWindowRgn = _bind(_user32, "SetWindowRgn", (T.HWND, T.HRGN, T.BOOL), ctypes.c_int)
 GetClientRect = _bind(_user32, "GetClientRect", (T.HWND, ctypes.POINTER(T.RECT)), T.BOOL)
 GetWindowRect = _bind(_user32, "GetWindowRect", (T.HWND, ctypes.POINTER(T.RECT)), T.BOOL)
+FindWindowW = _bind(_user32, "FindWindowW", (ctypes.c_wchar_p, ctypes.c_wchar_p), T.HWND)
+GetWindow = _bind(_user32, "GetWindow", (T.HWND, T.UINT), T.HWND)
+GetClassNameW = _bind(_user32, "GetClassNameW", (T.HWND, ctypes.c_wchar_p, ctypes.c_int),
+                       ctypes.c_int)
+
+# GetWindow 的取窗口方向常量
+GW_HWNDNEXT = 2   # 下方相邻窗口
+GW_HWNDPREV = 3   # 上方相邻窗口
 GetSystemMetrics = _bind(_user32, "GetSystemMetrics", (ctypes.c_int,), ctypes.c_int)
 MonitorFromWindow = _bind(_user32, "MonitorFromWindow", (T.HWND, T.DWORD), T.HANDLE)
 GetMonitorInfoW = _bind(
@@ -553,6 +561,54 @@ class Win32API:
         SetWindowPos(T.HWND(hwnd), T.HWND(1), 0, 0, 0, 0, flag)
 
     @staticmethod
+    def set_window_above_desktop(hwnd: int) -> bool:
+        """把窗口放在桌面窗口正上方：低于所有普通窗口，但不会被桌面盖住。
+
+        直接 SetWindowPos(HWND_BOTTOM) 会把窗口压到 Progman 之下，全屏程序退出、
+        桌面重排之后就再也看不见，必须等外壳自己把桌面沉下去才重新露出来。
+        这里改为插到「桌面窗口上方最近的一个窗口」之下，位置稳定。
+        """
+        if not hwnd:
+            return False
+        desktop = int(FindWindowW("Progman", None) or 0)
+        if not desktop:
+            desktop = int(FindWindowW("WorkerW", None) or 0)
+        if not desktop:
+            Win32API.set_window_bottom(hwnd)
+            return False
+        above = int(GetWindow(T.HWND(desktop), GW_HWNDPREV) or 0)
+        if above == int(hwnd):
+            return True
+        flag = T.SWP_NOACTIVATE | T.SWP_NOMOVE | T.SWP_NOSIZE
+        # 桌面之上没有别的窗口时退回「沉到最底」，此时面板本来就在桌面正上方。
+        insert_after = T.HWND(above) if above else T.HWND(1)
+        SetWindowPos(T.HWND(hwnd), insert_after, 0, 0, 0, 0, flag)
+        return True
+
+    @staticmethod
+    def window_below_is_desktop(hwnd: int) -> bool:
+        """窗口下方紧邻的是否就是桌面窗口（用来判断「贴着桌面」的位置是否还对）。"""
+        if not hwnd:
+            return False
+        below = int(GetWindow(T.HWND(hwnd), GW_HWNDNEXT) or 0)
+        if not below:
+            return False
+        name = ctypes.create_unicode_buffer(64)
+        if not GetClassNameW(T.HWND(below), name, 64):
+            return False
+        return name.value in ("Progman", "WorkerW")
+
+    @staticmethod
+    def get_foreground_window() -> int:
+        """当前前台窗口句柄；用来判断「用户切走了 / 切回桌面了」。"""
+        try:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.GetForegroundWindow.restype = ctypes.c_void_p
+            return int(user32.GetForegroundWindow() or 0)
+        except Exception:
+            return 0
+
+    @staticmethod
     def notify_directory_changed(path: Path | str) -> None:
         """通知 Explorer 目录内容已变更，刷新桌面图标缓存。"""
         text = ctypes.c_wchar_p(str(path))
@@ -694,6 +750,9 @@ shell_execute = Win32API.shell_execute
 set_window_topmost = Win32API.set_window_topmost
 set_window_top = Win32API.set_window_top
 set_window_bottom = Win32API.set_window_bottom
+set_window_above_desktop = Win32API.set_window_above_desktop
+window_below_is_desktop = Win32API.window_below_is_desktop
+get_foreground_window = Win32API.get_foreground_window
 notify_directory_changed = Win32API.notify_directory_changed
 message_box = Win32API.message_box
 message_box_ex = Win32API.message_box_ex

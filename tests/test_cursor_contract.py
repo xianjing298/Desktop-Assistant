@@ -46,7 +46,7 @@ class TestCursorContract(unittest.TestCase):
         self.assertEqual(T.DI_IMAGE, 0x00000002)
         self.assertEqual(T.DI_NORMAL, 0x00000003)
         self.assertEqual(config.CLOCK_TIMER_ID, 1)
-        self.assertEqual(config.CLOCK_TIMER_MS, 1000)
+        self.assertEqual(config.CLOCK_TIMER_MS, 250)
 
     def test_window_source_contract(self) -> None:
         """注册类光标与 CS_DBLCLKS，处理 WM_SETCURSOR 且无硬编码定时器 ID。"""
