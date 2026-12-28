@@ -1,5 +1,5 @@
 ﻿#define MyAppName "先净桌面助手"
-#define MyAppVersion "1.5.0"
+#define MyAppVersion "1.5.1"
 #define MyAppExeName "XianJingDesk.exe"
 
 [Setup]

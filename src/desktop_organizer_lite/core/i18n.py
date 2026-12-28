@@ -226,6 +226,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "zh": "已从分类移出：{name}", "en": "Moved out: {name}",
         "fr": "Retiré de la catégorie : {name}", "ja": "分類から移動しました：{name}",
     },
+    "menu_send_back": {
+        "zh": "发送回桌面", "en": "Send back to desktop",
+        "fr": "Renvoyer sur le bureau", "ja": "デスクトップに戻す",
+    },
+    "restored_one": {
+        "zh": "已发送回桌面：{name}", "en": "Sent back: {name}",
+        "fr": "Renvoyé sur le bureau : {name}", "ja": "デスクトップに戻しました：{name}",
+    },
     "lang_updated": {
         "zh": "语言已切换", "en": "Language updated",
         "fr": "Langue modifiée", "ja": "言語を変更しました",
